@@ -152,7 +152,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   #map-panel.open #map-hint { display: block; }
   #map-panel.open { top: calc(56px + var(--sat)); display: flex; flex-direction: column; }
   #map-panel.open #map-wrap { flex: 1; aspect-ratio: auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
-  #map-panel.open #map-canvas { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 1; }
+  #map-panel.open #map-wrap { container-type: size; }
+  #map-panel.open #map-canvas { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); max-width: none; aspect-ratio: auto; }
   #map-panel.open ~ #telemetry, #map-panel.open ~ #toast { display: none; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
@@ -162,3 +163,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   #hud-tr { max-width: 50vw; }
 }
 @media (min-width: 761px) and (min-height: 521px) { #btn-map { display: none; } }
+
+/* narrow portrait phones: stack the chips down the right edge so they never cover the status panel */
+@media (max-width: 760px) and (orientation: portrait) {
+  #hud-tr { flex-direction: column; align-items: flex-end; flex-wrap: nowrap; max-width: 48vw; }
+  #toast { top: calc(176px + var(--sat)); max-width: 90vw; }
+}

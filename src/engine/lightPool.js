@@ -58,7 +58,8 @@ export class LightPool {
             if (s) {
                 this.particleLights[i * 4] = s.l.position.x; this.particleLights[i * 4 + 1] = s.l.position.y;
                 this.particleLights[i * 4 + 2] = s.l.position.z; this.particleLights[i * 4 + 3] = s.l.distance;
-                const k = s.l.intensity / 4000;
+                // soft-saturate so huge flash lights do not turn every smoke puff white
+                const k = 2.6 * (1 - Math.exp(-s.l.intensity / 9000));
                 this.particleColors[i * 3] = s.l.color.r * k; this.particleColors[i * 3 + 1] = s.l.color.g * k; this.particleColors[i * 3 + 2] = s.l.color.b * k;
             } else {
                 this.particleLights[i * 4 + 3] = 0;

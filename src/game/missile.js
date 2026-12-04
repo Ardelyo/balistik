@@ -464,7 +464,7 @@ export class Missile {
                     x: gx + Math.cos(a) * 2, y: gy + 0.8, z: gz + Math.sin(a) * 2,
                     vx: Math.cos(a) * sp, vy: 1.5 + Math.random() * 3, vz: Math.sin(a) * sp,
                     size: 2.5, size1: 14 + Math.random() * 10, grow: 0.5, life: 12 + Math.random() * 14,
-                    a: 0.6, r: 0.62, g: 0.55, b: 0.46, drag: 0.9, buoy: 2.0, wind: 0.15, heat: onPad ? 0.6 : 0.45, cool: 1.2, fadeIn: 0.2,
+                    a: 0.6, r: 0.62, g: 0.55, b: 0.46, drag: 0.9, buoy: 2.0, wind: 0.15, heat: onPad ? 0.28 : 0.18, cool: 2.2, fadeIn: 0.2,
                 });
             }
             if (Math.random() < 0.6 * k) FX.spark.emit({ x: gx, y: gy + 0.5, z: gz, vx: rand(-25, 25), vy: rand(2, 14), vz: rand(-25, 25), size: 0.3, size1: 0.1, life: rand(0.4, 1.0), heat: 1, cool: 1.5, r: 1, g: 1, b: 1, a: 1, drag: 0.8, wind: 0, grav: 9.8 });
@@ -482,18 +482,18 @@ export class Missile {
         }
         const tip = _a.copy(this.dir).multiplyScalar(3.2).add(this.pos);
         this.rvGlow.position.copy(tip);
-        this.rvGlow.scale.setScalar(6 + h * 26);
-        this.rvGlow.material.opacity = Math.min(1, 0.25 + h * 0.8);
+        this.rvGlow.scale.setScalar(12 + h * 40);
+        this.rvGlow.material.opacity = Math.min(1, 0.4 + h * 0.8);
         this.rvGlow.material.color.setRGB(1, 0.6 + h * 0.15, 0.35 + h * 0.2);
         if (h > 0.05) {
             // ionised plasma wake (a meteor-like streak) + ablation smoke
-            const n = Math.ceil(2 + h * 5);
+            const n = Math.ceil(4 + h * 10);
             for (let i = 0; i < n; i++) {
-                const f = Math.random();
+                const f = Math.random() * 1.5;
                 FX.fire.emit({
                     x: this.pos.x - this.vel.x * dt * f, y: this.pos.y + 1.2 - this.vel.y * dt * f, z: this.pos.z - this.vel.z * dt * f,
                     vx: this.vel.x * 0.2, vy: this.vel.y * 0.2, vz: this.vel.z * 0.2,
-                    size: 1.2 + h * 1.4, size1: 0.2, life: 0.35 + h * 0.45, heat: Math.min(1, 0.55 + h * 0.3), cool: 2.2, r: 1, g: 1, b: 1, a: 0.85, drag: 2.5, wind: 0,
+                    size: 2.2 + h * 3.5, size1: 0.4, life: 0.45 + h * 0.6, heat: Math.min(1, 0.55 + h * 0.3), cool: 2.2, r: 1, g: 1, b: 1, a: 0.85, drag: 2.5, wind: 0,
                 });
             }
             if (Math.random() < 0.3 + h * 0.6) FX.smoke.emit({

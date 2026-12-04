@@ -43,9 +43,9 @@ function sunY(t) { const a = (t - 0.25) * Math.PI * 2; const v = new THREE.Vecto
 function solve(lo, hi, y) { for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; ((sunY(m) - y) * (sunY(hi) - sunY(lo)) > 0) ? hi = m : lo = m; } return (lo + hi) / 2; }
 const TOD = [
     { name: 'MALAM', t: 0.915 },
-    { name: 'FAJAR', t: solve(0.18, 0.3, -0.075) },
+    { name: 'FAJAR', t: solve(0.18, 0.3, -0.035) },
     { name: 'SIANG', t: 0.5 },
-    { name: 'SENJA', t: solve(0.7, 0.82, -0.075) },
+    { name: 'SENJA', t: solve(0.7, 0.82, -0.035) },
 ];
 let todIdx = 0;
 
@@ -143,7 +143,7 @@ const hooks = {
     onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15 }),
     onSeparation: (p) => playSeparation(p.x, p.y, p.z),
     onLiftoff: (m) => {
-        W.lights.flash(m.pos.x, m.pos.y + 1, m.pos.z, 0xffc890, 2.0e5, 300, 1.4, 'fire');
+        W.lights.flash(m.pos.x, m.pos.y + 1, m.pos.z, 0xffc890, 7e4, 260, 1.1, 'fire');
         const d = camera.position.distanceTo(m.pos);
         shockQueue.push({ t: state.elapsed + d / CFG.SOUND_SPEED, amp: 25 / (d + 30) });
     },
@@ -193,6 +193,8 @@ function bindUI() {
     $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
     $('btn-q').addEventListener('click', () => { const i = QUALITY_NAMES.indexOf(Q.name); setQuality(QUALITY_NAMES[(i + 1) % QUALITY_NAMES.length]); });
     $('btn-snd').addEventListener('click', () => { state.muted = !state.muted; setMuted(state.muted); $('btn-snd').classList.toggle('off', state.muted); });
+    // keep the tactical map canvas sized to its box whenever the panel opens/closes or rotates
+    if (window.ResizeObserver) new ResizeObserver(() => W.map.resize()).observe($('map-wrap'));
     $('btn-map').addEventListener('click', () => { $('map-panel').classList.toggle('open'); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
     $('tgt-info').addEventListener('click', () => { if (isTouch) { $('map-panel').classList.add('open'); requestAnimationFrame(() => W.map.resize()); } });
     window.addEventListener('keydown', (e) => {
@@ -267,7 +269,7 @@ function simulate(dt) {
         if (W.envRT) W.envRT.dispose();
         W.envRT = W.pmrem.fromScene(W.envScene, 0, 1, 20000);
         scene.environment = W.envRT.texture;
-        scene.environmentIntensity = lerp(0.04, 0.9, W.sky.dayness) + W.sky.twilight * 0.1;
+        scene.environmentIntensity = lerp(0.03, 0.16, W.sky.dayness) + W.sky.twilight * 0.03;
     }
 
     // simulation

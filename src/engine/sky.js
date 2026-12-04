@@ -71,11 +71,11 @@ export class SkySystem {
                     gl_FragColor = vec4(t * (0.015 + 2.4 * l) * intensity, 1.0); }`,
             fog: false, depthWrite: false,
         });
-        this.moon = new THREE.Mesh(new THREE.SphereGeometry(55, 32, 16), this.moonMat);
+        this.moon = new THREE.Mesh(new THREE.SphereGeometry(32, 32, 16), this.moonMat);
         this.moon.renderOrder = -8;
         scene.add(this.moon);
         const glowMat = new THREE.SpriteMaterial({ map: TEX.glow, color: 0x8899bb, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-        this.moonGlow = new THREE.Sprite(glowMat); this.moonGlow.scale.setScalar(900); this.moonGlow.renderOrder = -8;
+        this.moonGlow = new THREE.Sprite(glowMat); this.moonGlow.scale.setScalar(560); this.moonGlow.renderOrder = -8;
         scene.add(this.moonGlow);
 
         // Lights
@@ -155,7 +155,9 @@ export class SkySystem {
         const day = this._c1.setRGB(0.55, 0.62, 0.72);
         const dusk = this._c2.setRGB(0.42, 0.26, 0.18);
         day.lerp(dusk, this.twilight * 0.8 * (1 - this.dayness * 0.6));
-        day.lerp(new THREE.Color(0.006, 0.009, 0.018), this.nightness);
+        // darken faster than `nightness`: the horizon goes dark soon after sunset, and
+        // night exposure is ~3x the day exposure, which would otherwise lift fogged ground to grey
+        day.lerp(new THREE.Color(0.006, 0.009, 0.018), 1 - smoothstep(-0.11, 0.07, sy));
         this.scene.fog.color.copy(day);
         this.scene.fog.density = lerp(0.00042, 0.00028, this.nightness);
 

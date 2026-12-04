@@ -150,8 +150,11 @@ export class CameraRig {
                     const h = new THREE.Vector3(m.vel.x, 0, m.vel.z).normalize();
                     const side = new THREE.Vector3(-h.z, 0, h.x);
                     F.ground = m.target.clone().addScaledVector(side, 230).addScaledVector(h, -90);
-                    F.ground.y = gnd(F.ground.x, F.ground.z) + 7;
+                    F.ground.y = gnd(F.ground.x, F.ground.z) + 16;
+                    // hard cut to the observer (a swoop from altitude would show the map edge)
+                    F.pos.copy(F.ground); F.look.copy(m.pos);
                 }
+                F.off = null;
                 F.pos.lerp(F.ground, 1 - Math.exp(-dt * 2.5));
                 const lookAt = m.pos.clone().lerp(m.target, 0.45);
                 F.look.lerp(lookAt, 1 - Math.exp(-dt * 5));
@@ -163,6 +166,7 @@ export class CameraRig {
                     F.pad = new THREE.Vector3(c.x - 40, 0, c.z + 130); F.pad.y = gnd(F.pad.x, F.pad.z) + 3.0;
                 }
                 if (!F.init) { F.pos.copy(F.pad); F.look.copy(m.pos); F.init = true; }
+                F.off = null;
                 F.pos.lerp(F.pad, 1 - Math.exp(-dt * 3));
                 F.look.lerp(m.pos.clone().add(new THREE.Vector3(0, 6, 0)), 1 - Math.exp(-dt * 5));
             } else if (m) {
@@ -171,14 +175,19 @@ export class CameraRig {
                 const side = new THREE.Vector3(-v.z, 0, v.x);
                 if (side.lengthSq() < 1e-4) side.set(1, 0, 0); else side.normalize();
                 // chase from the side and slightly below so the missile is framed against the sky
-                const below = m.phase === 'BOOST' ? 4 : -9;
-                const want = m.pos.clone().addScaledVector(v, -40).addScaledVector(side, 18).add(new THREE.Vector3(0, below, 0));
-                const gy = gnd(want.x, want.z) + 3; if (want.y < gy) want.y = gy;
-                if (!F.init) { F.pos.copy(cam.position); F.look.copy(m.pos); F.init = true; }
-                F.pos.lerp(want, 1 - Math.exp(-dt * 2.2));
+                // Smooth a missile-relative offset (not an absolute position) so the camera keeps
+                // pace with a 300+ m/s vehicle and stays beside the trail instead of inside it.
+                const below = m.phase === 'BOOST' ? 5 : -8;
+                const wantOff = new THREE.Vector3().addScaledVector(v, -20).addScaledVector(side, 46);
+                wantOff.y += below;
+                if (!F.init || !F.off) { F.off = cam.position.clone().sub(m.pos); F.look.copy(m.pos); F.init = true; }
+                F.off.lerp(wantOff, 1 - Math.exp(-dt * 1.4));
+                F.pos.copy(m.pos).add(F.off);
+                const gy = gnd(F.pos.x, F.pos.z) + 3; if (F.pos.y < gy) F.pos.y = gy;
                 F.look.lerp(m.pos.clone().addScaledVector(v, 8), 1 - Math.exp(-dt * 6));
                 F.lastImpact = null;
             } else if (world.lastImpact && t - world.lastImpact.t < 9) {
+                F.off = null;
                 const c = world.lastImpact.p;
                 const a = t * 0.12;
                 const want = new THREE.Vector3(c.x + Math.sin(a) * 210, 0, c.z + Math.cos(a) * 210);

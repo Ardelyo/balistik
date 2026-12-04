@@ -36,7 +36,7 @@ export class Post {
         this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: quality.antialias ? 4 : 0 }));
         this.composer.addPass(new RenderPass(scene, camera));
         this.bloomScale = quality.bloomScale;
-        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x * this.bloomScale, size.y * this.bloomScale), 0.55, 0.55, 0.92);
+        this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x * this.bloomScale, size.y * this.bloomScale), 0.55, 0.38, 0.95);
         this.composer.addPass(this.bloom);
         this.composer.addPass(new OutputPass());
         this.grade = new ShaderPass(GradeShader);
@@ -51,7 +51,13 @@ export class Post {
         this.grade.uniforms.time.value = t;
         this.grade.uniforms.shock.value = shock;
         this.grade.uniforms.grain.value = 0.02 + night * 0.03;
-        this.bloom.strength = 0.45 + night * 0.35;
+        this.bloom.strength = 0.22 + night * 0.38;
+        // bloom thresholds the linear HDR buffer before exposure is applied, so keep the
+        // threshold in display terms: only things brighter than ~white after exposure glow
+        const exp = this.renderer.toneMappingExposure || 1;
+        // by day the sky itself is bright: raise the knee so only fireballs and the sun glow
+        this.bloom.threshold = (0.95 + (1 - night) * 4.0) / exp;
+        if (this.enabled === false) { this.renderer.render(this.composer.passes[0].scene, this.composer.passes[0].camera); return; }
         this.composer.render(dt);
     }
 }
