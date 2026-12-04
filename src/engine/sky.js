@@ -161,6 +161,7 @@ export class SkySystem {
         this.scene.fog.color.copy(day);
         this.scene.fog.density = lerp(0.00042, 0.00028, this.nightness);
 
-        this.renderer.toneMappingExposure = lerp(1.25, 0.42, this.dayness);
+        this.exposure = lerp(1.25, 0.42, this.dayness);
+        this.renderer.toneMappingExposure = this.exposure;
     }
 }

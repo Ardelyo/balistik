@@ -18,6 +18,13 @@ Simulator rudal balistik 3D berbasis **three.js** dan **Web Audio API**. Satu ba
 - **Ledakan**: kilat, bola api yang mendingin (warna blackbody) dan naik, cincin kejut, rok debu, semburan tanah, batu dan puing beton/logam dengan pantulan dan gesekan, serta kolom asap yang terbawa angin.
 - **Kerusakan**: jarak terskala Hopkinson–Cranz *Z = R / W^(1/3)* menentukan rusak ringan, berat, atau hancur. Tangki BBM memicu ledakan sekunder. Suara dan guncangan kamera tiba sesuai kecepatan suara (343 m/s).
 
+### Audio
+- **Ledakan berlapis**: retakan gelombang kejut, dentuman sampel (dimulai tepat di transien sehingga terdengar bersamaan dengan kilatan), dentuman sub-bass, gemuruh panjang, hujan puing, dan gema luar ruang (reverb konvolusi).
+- **Hulu ledak datang**: raungan hipersonik saat re-entry, siulan yang diatur agar berakhir tepat saat tumbukan, dan dentuman sonik ganda ("ba-boom") di fase terminal.
+- **Mesin roket**: raungan, letupan supersonik, dan sub-bass yang mengikuti rudal, dengan *tail-off* saat mesin padam.
+- Hitung mundur peluncur, nada konfirmasi perintah tembak, serta suasana angin dan jangkrik di malam hari.
+- Jeda suara mengikuti jarak, tetapi dibatasi sekitar 0,3 detik agar ledakan tidak terasa terlambat.
+
 ### TEL (truk peluncur)
 - Desain orisinal 8x8 dengan kabin terbelah, ruang mesin, spatbor, loker samping, dan kamuflase triplanar.
 - Urutan peluncuran lengkap: dongkrak turun, erector hidrolik 3 tahap menegakkan rudal, meja peluncur, penyalaan, erector turun, lalu isi ulang.
@@ -35,11 +42,13 @@ Simulator rudal balistik 3D berbasis **three.js** dan **Web Audio API**. Satu ba
 | Pilih sasaran | Klik peta taktis | Ketuk bilah peta, lalu ketuk sasaran |
 | Tembak | `F` / `Spasi` / tombol **TEMBAK** | Tombol **TEMBAK** |
 | Jumlah rudal | Tombol `−` / `+` | Tombol `−` / `+` |
-| Mode kamera | `C`, atau `1` Bebas · `2` Ikuti · `3` TEL · `4` Sasaran | Chip **KAM** |
+| Mode kamera | `C`, atau `1` Bebas · `2` Ikuti · `3` TEL · `4` Sasaran · `5`/`V` FPV | Chip **KAM** |
 | Gerak kamera bebas | `W A S D`, `Q`/`E` naik turun, `Shift` cepat | Joystick kiri |
 | Arah pandang / zoom | Seret mouse / scroll | Geser / cubit |
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
 | Peta | `M` | Tombol peta |
+
+Kamera **FPV** (orang pertama) menempel pada rudal: kamera badan yang menghadap ke belakang saat fase dorong (seperti rekaman onboard peluncuran nyata), lalu kamera hidung pada hulu ledak setelah pemisahan, lengkap dengan kilau plasma saat re-entry dan layar **SINYAL HILANG** saat tumbukan. Sebelum peluncuran, kamera ini menampilkan rudal yang masih berdiri di peluncur.
 
 Kamera **IKUTI** bekerja seperti siaran langsung: kamera darat di belakang baterai saat penyalaan, kamera kejar di samping jejak saat boost, lalu pengamat darat di dekat sasaran saat hulu ledak turun.
 

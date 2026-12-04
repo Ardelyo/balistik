@@ -41,19 +41,24 @@ export const QUALITY_NAMES = Object.keys(PRESETS);
 
 // Adaptive DPR: watch the smoothed frame time and nudge the pixel ratio.
 export class AdaptiveResolution {
+    // Scales only the internal render resolution (the canvas keeps its size, so it is never
+    // cleared mid-flight), with hysteresis so the image does not pop back and forth.
     constructor(renderer, onChange) {
         this.r = renderer; this.onChange = onChange;
         this.dpr = Math.min(window.devicePixelRatio || 1, Q.dprMax);
-        this.avg = 16; this.cool = 2;
+        this.avg = 16; this.cool = 3; this.slow = 0; this.fast = 0;
     }
     update(dtMs) {
-        this.avg += (dtMs - this.avg) * 0.05;
+        if (dtMs > 120) return; // tab switch / one-off hitch: not a performance signal
+        this.avg += (dtMs - this.avg) * 0.04;
         this.cool -= dtMs / 1000;
+        this.slow = this.avg > 26 ? this.slow + dtMs / 1000 : 0;
+        this.fast = this.avg < 13 ? this.fast + dtMs / 1000 : 0;
         if (this.cool > 0) return;
         const maxDpr = Math.min(window.devicePixelRatio || 1, Q.dprMax);
         let next = this.dpr;
-        if (this.avg > 24 && this.dpr > Q.dprMin) next = Math.max(Q.dprMin, this.dpr - 0.15);
-        else if (this.avg < 14 && this.dpr < maxDpr) next = Math.min(maxDpr, this.dpr + 0.1);
-        if (next !== this.dpr) { this.dpr = next; this.onChange(next); this.cool = 1.5; }
+        if (this.slow > 1.2 && this.dpr > Q.dprMin) next = Math.max(Q.dprMin, this.dpr - 0.15);
+        else if (this.fast > 5 && this.dpr < maxDpr) next = Math.min(maxDpr, this.dpr + 0.1);
+        if (next !== this.dpr) { this.dpr = next; this.onChange(next); this.cool = 4; this.slow = this.fast = 0; }
     }
 }

@@ -169,3 +169,37 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   #hud-tr { flex-direction: column; align-items: flex-end; flex-wrap: nowrap; max-width: 48vw; }
   #toast { top: calc(176px + var(--sat)); max-width: 90vw; }
 }
+
+/* ---------------------------------------------------------------- FPV onboard camera overlay */
+#fpv { position: absolute; inset: 0; pointer-events: none; font-family: inherit; color: #e8f0e8; text-shadow: 0 0 4px rgba(0,0,0,.9); }
+#fpv .fpv-top { position: absolute; top: calc(14px + var(--sat)); left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; font-size: 11px; letter-spacing: .14em; white-space: nowrap; }
+#fpv .rec { color: #ff4a3a; }
+#fpv .rec.blink { animation: fpvBlink 1s steps(2) infinite; }
+@keyframes fpvBlink { 50% { opacity: .15; } }
+#fpv .fpv-reticle { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; transform: translate(-50%, -50%); }
+#fpv .fpv-reticle i { position: absolute; background: rgba(232,240,232,.75); }
+#fpv .fpv-reticle i:nth-child(1) { left: 0; top: 31px; width: 20px; height: 2px; }
+#fpv .fpv-reticle i:nth-child(2) { right: 0; top: 31px; width: 20px; height: 2px; }
+#fpv .fpv-reticle i:nth-child(3) { top: 0; left: 31px; width: 2px; height: 20px; }
+#fpv .fpv-reticle i:nth-child(4) { bottom: 0; left: 31px; width: 2px; height: 20px; }
+#fpv .fpv-corner { position: absolute; width: 34px; height: 34px; border: 2px solid rgba(232,240,232,.6); }
+#fpv .fpv-corner.tl { top: calc(10% + var(--sat)); left: calc(8% + var(--sal)); border-right: 0; border-bottom: 0; }
+#fpv .fpv-corner.tr { top: calc(10% + var(--sat)); right: calc(8% + var(--sar)); border-left: 0; border-bottom: 0; }
+#fpv .fpv-corner.bl { bottom: calc(14% + var(--sab)); left: calc(8% + var(--sal)); border-right: 0; border-top: 0; }
+#fpv .fpv-corner.br { bottom: calc(14% + var(--sab)); right: calc(8% + var(--sar)); border-left: 0; border-top: 0; }
+#fpv .fpv-bottom { position: absolute; bottom: calc(18% + var(--sab)); left: 50%; transform: translateX(-50%); display: flex; gap: 28px; font-size: 10px; letter-spacing: .12em; }
+#fpv .fpv-bottom div { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+#fpv .fpv-bottom b { font-size: 15px; font-weight: 600; letter-spacing: .06em; }
+#fpv .k { opacity: .7; }
+#fpvLost { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 22px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,80,60,.7); }
+#fpvLost b { color: #ff5a44; font-size: 22px; letter-spacing: .3em; }
+#fpvLost span { font-size: 10px; letter-spacing: .16em; opacity: .85; }
+/* in FPV the tactical panels step back so the feed reads like real onboard footage */
+body.fpv-on #telemetry { display: none; }
+body.fpv-on #hud-tl { opacity: .55; }
+@media (max-width: 760px) {
+  #fpv .fpv-top { font-size: 9px; gap: 8px; top: calc(222px + var(--sat)); }
+  #fpv .fpv-bottom { gap: 14px; bottom: calc(160px + var(--sab)); white-space: nowrap; font-size: 9px; }
+  #fpv .fpv-bottom b { font-size: 12px; }
+  #fpv .fpv-corner { display: none; }
+}
