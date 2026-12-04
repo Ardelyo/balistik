@@ -41,6 +41,11 @@ export class LightPool {
         return slot;
     }
     release(slot) { if (slot) { slot.owner = null; slot.l.intensity = 0; slot.life = 0; } }
+    // Hand an owned light back to the pool but let it die away smoothly (engine tail-off)
+    fade(slot, life = 0.8) {
+        if (!slot) return;
+        slot.owner = null; slot.base = slot.l.intensity; slot.life = slot.ml = life; slot.mode = 'flash';
+    }
 
     update(dt) {
         for (const s of this.slots) {

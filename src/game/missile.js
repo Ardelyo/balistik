@@ -124,7 +124,9 @@ function makePlume() {
         const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; return mesh;
     };
     const inner = mk(0.24, 0.42, 5.5, 1.0);
-    const outer = mk(0.36, 1.25, 16, 0.0);
+    // outer envelope widens downstream (narrow at the nozzle exit, wide at the tail), as a real
+    // under-expanded plume does; seen end-on from the body camera it no longer forms a hard disc
+    const outer = mk(1.35, 0.4, 16, 0.0);
     grp.add(outer); grp.add(inner);
     const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.flare, color: 0xffd9a0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     flare.scale.setScalar(14);
@@ -278,7 +280,8 @@ export class Missile {
             const vgLen = vg.length();
             if ((vgLen < aT * dt * 1.5 && this.burnT > 2) || this.burnT >= this.burnMax || (vg.dot(this.dir) < 0 && this.burnT > 3)) {
                 this.thrusting = false; this.phase = 'COAST'; this.coastT = 0;
-                if (this.light) { this.lights.release(this.light); this.light = null; }
+                // thrust tail-off: the light dies away instead of snapping off (no sudden black frame)
+                if (this.light) { this.lights.fade(this.light, 0.9); this.light = null; }
                 return this._coastGravity(dt, t);
             }
             desired.copy(vg).normalize().multiplyScalar(aT).add(_c.set(0, CFG.GRAVITY, 0)).normalize();
@@ -300,12 +303,16 @@ export class Missile {
     _coastGravity() { /* integration happens in update() */ }
 
     _coast(dt, t, hooks) {
-        // plume dies out
-        this.plume.grp.visible = false;
         if (this.phase === 'COAST') {
             this.coastT += dt;
+            // motor tail-off: the plume shrinks and sputters for half a second
+            const TAIL = 0.55;
+            if (this.coastT < TAIL) {
+                const k = 1 - this.coastT / TAIL;
+                this._exhaust(dt, t, 0.15 + 0.85 * k * k * (0.75 + 0.25 * Math.random()), false);
+            } else this.plume.grp.visible = false;
             if (this.coastT > 1.2) this._separate(hooks);
-        }
+        } else this.plume.grp.visible = false;
         if (this.phase === 'RV' && this.vel.y < 0) this.phase = 'REENTRY';
         if (this.phase === 'REENTRY' || this.phase === 'TERMINAL') {
             const rho = airDensity(this.pos.y), v = this.vel.length();
@@ -407,8 +414,11 @@ export class Missile {
             m.material.uniforms.thin.value = thin;
         }
         P.flare.position.set(0, -0.6, 0);
-        P.flare.scale.setScalar((5 + 2.5 * Math.random()) * power * (1 + thin * 1.5));
-        P.flare.material.opacity = 0.55;
+        // seen from the onboard body camera a few metres away, the glare sprite would fill the
+        // frame as a hard disc: keep it small and faint for the rider
+        const ride = this.camRide ? 0.3 : 1;
+        P.flare.scale.setScalar((5 + 2.5 * Math.random()) * power * (1 + thin * 1.5) * ride);
+        P.flare.material.opacity = 0.55 * ride;
 
         // nozzle position (world)
         const noz = _a.copy(this.dir).multiplyScalar(-0.3).add(this.pos);

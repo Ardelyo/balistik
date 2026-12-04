@@ -9,6 +9,16 @@ import { TEX } from './assets.js';
 
 const DMG_RES = 512;
 
+// Keep the launch-observation sight line clear: the follow camera films liftoff from a
+// fixed point ~(-43, 170) behind the battery (~(-3, 50)); a boulder there blocks the shot.
+function blocksLaunchView(x, z) {
+    const ax = -43, az = 170, bx = -3, bz = 50;
+    const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+    const px = ax + dx * k - x, pz = az + dz * k - z;
+    return px * px + pz * pz < 22 * 22 || (x - ax) ** 2 + (z - az) ** 2 < 45 * 45;
+}
+
 export class Terrain {
     constructor(scene, quality) {
         const S = CFG.TERRAIN_SZ, seg = quality.terrainSeg;
@@ -116,8 +126,11 @@ export class Terrain {
         const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
         this.rockData = [];
         for (let i = 0; i < nRocks; i++) {
-            const a = Math.random() * Math.PI * 2, r = 70 + Math.pow(Math.random(), 0.7) * 1400;
-            const x = Math.cos(a) * r, z = Math.sin(a) * r;
+            let x, z;
+            do {
+                const a = Math.random() * Math.PI * 2, r = 70 + Math.pow(Math.random(), 0.7) * 1400;
+                x = Math.cos(a) * r; z = Math.sin(a) * r;
+            } while (blocksLaunchView(x, z));
             const sc = 0.3 + Math.pow(Math.random(), 3) * 3.5;
             v.set(x, gnd(x, z) + sc * 0.15, z);
             q.setFromEuler(new THREE.Euler(Math.random() * 0.4, Math.random() * 6.28, Math.random() * 0.4));

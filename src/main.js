@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { CFG, gnd, clamp, lerp, rand } from './game/config.js';
+import { CFG, gnd, clamp, lerp, rand, smoothstep, soundDelay } from './game/config.js';
 import { Q, isTouch, AdaptiveResolution, setQuality, QUALITY_NAMES } from './engine/quality.js';
 import { loadAssets, TEX } from './engine/assets.js';
 import { SkySystem } from './engine/sky.js';
 import { Terrain } from './engine/terrain.js';
 import { Post } from './engine/post.js';
 import { LightPool } from './engine/lightPool.js';
-import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted } from './engine/audio.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, playFireOrder, playCountdownPip, setAmbient } from './engine/audio.js';
 import { initParticles, updateParticles, FX } from './game/particles.js';
 import { MissileManager } from './game/missile.js';
 import { Battery, scatterTargets } from './game/launcher.js';
@@ -95,13 +95,14 @@ function buildWorld() {
         const base = new THREE.Vector3(); model.root.getWorldPosition(base);
         const m = missiles.launch(model, null, target, base);
         m.engine = startEngine(base.x, base.y, base.z);
+        playCountdownPip(base.x, base.y + 2, base.z, true);
         state.fired++;
         state.track = m;
-        if (W.rig.mode !== 'FOLLOW' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
+        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
     };
     const rig = new CameraRig(camera, canvas);
     const post = new Post(renderer, scene, camera, Q);
-    const adapt = new AdaptiveResolution(renderer, (dpr) => { renderer.setPixelRatio(dpr); post.setSize(window.innerWidth, window.innerHeight, dpr); });
+    const adapt = new AdaptiveResolution(renderer, (dpr) => { post.setSize(window.innerWidth, window.innerHeight, dpr); });
     const map = new TacticalMap($('map-canvas'), pickTarget);
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
@@ -129,7 +130,7 @@ function onFlash(p, S) {
 const shockQueue = [];
 function onShock(p, S, fuel) {
     const d = camera.position.distanceTo(p);
-    shockQueue.push({ t: state.elapsed + d / CFG.SOUND_SPEED, amp: S * (fuel ? 1.5 : 1) * 90 / (d + 40) });
+    shockQueue.push({ t: state.elapsed + soundDelay(d), amp: S * (fuel ? 1.5 : 1) * 90 / (d + 40) });
     playExplosion(p.x, p.y, p.z, S * (fuel ? 1.5 : 1));
 }
 
@@ -137,15 +138,21 @@ const hooks = {
     hitTest: (tip, base) => W.targets.hitTest(tip, base),
     onImpact: (p, m, hit) => {
         if (m.engine) { m.engine.stop(); m.engine = null; }
+        if (m.incoming) { m.incoming.stop(true); m.incoming = null; }
+        if (m.whistle) { m.whistle.stop(); m.whistle = null; }
         W.explosions.detonate(p, 1.0, { direct: hit, W: 450 });
         state.lastImpact = { p: p.clone(), t: state.elapsed };
     },
     onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15 }),
-    onSeparation: (p) => playSeparation(p.x, p.y, p.z),
+    onSeparation: (p) => {
+        playSeparation(p.x, p.y, p.z);
+        // pyrotechnic bolts: a brief pop of light marks the staging event in the dark
+        W.lights.flash(p.x, p.y, p.z, 0xffe2b8, 8000, 140, 0.3, 'flash');
+    },
     onLiftoff: (m) => {
         W.lights.flash(m.pos.x, m.pos.y + 1, m.pos.z, 0xffc890, 7e4, 260, 1.1, 'fire');
         const d = camera.position.distanceTo(m.pos);
-        shockQueue.push({ t: state.elapsed + d / CFG.SOUND_SPEED, amp: 25 / (d + 30) });
+        shockQueue.push({ t: state.elapsed + soundDelay(d), amp: 25 / (d + 30) });
     },
 };
 
@@ -154,7 +161,7 @@ function toast(msg, warn = false) {
     const t = $('toast'); t.textContent = msg; t.classList.toggle('warn', warn); t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
-function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', TEL: 'PELUNCUR', TARGET: 'SASARAN' })[W.rig.mode]; }
+function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN' })[W.rig.mode]; }
 
 function pickTarget(x, z) {
     playUIClick(1800);
@@ -172,7 +179,7 @@ function pickTarget(x, z) {
 
 function fire() {
     if (!state.target) { toast('PILIH SASARAN DI PETA', true); return; }
-    playUIClick(600);
+    playUIClick(600); playFireOrder();
     const tg = scatterTargets(state.target, state.count);
     W.battery.fire(tg);
     for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
@@ -207,6 +214,7 @@ function bindUI() {
         if (e.code === 'Digit2') { W.rig.setMode('FOLLOW'); syncCamLabel(); }
         if (e.code === 'Digit3') { W.rig.setMode('TEL'); syncCamLabel(); }
         if (e.code === 'Digit4') { W.rig.setMode('TARGET'); syncCamLabel(); }
+        if (e.code === 'Digit5' || e.code === 'KeyV') { W.rig.setMode(W.rig.mode === 'FPV' && e.code === 'KeyV' ? 'FOLLOW' : 'FPV'); syncCamLabel(); }
     });
     setTime(0);
     syncCamLabel();
@@ -235,18 +243,53 @@ function updateHUD(force) {
         $('tTof').textContent = m.age.toFixed(1);
         $('tHeat').style.width = `${clamp(m.heat / 1.6, 0, 1) * 100}%`;
     } else tele.hidden = true;
+    updateFpvOverlay();
+}
+
+function updateFpvOverlay() {
+    const f = W.rig.fpv, el = $('fpv');
+    document.body.classList.toggle('fpv-on', f.active);
+    el.hidden = !f.active;
+    if (!f.active) return;
+    const m = f.missile && f.missile.alive ? f.missile : null;
+    $('fpvLost').hidden = !(f.lost > 0);
+    const kind = { BODY: 'KAMERA BADAN · BELAKANG', NOSE: 'KAMERA HIDUNG · RV', PAD: 'KAMERA ONBOARD · SIAGA DI PELUNCUR' }[f.kind] || 'KAMERA ONBOARD';
+    $('fpvTitle').textContent = m ? `${kind} · RUDAL #${m.id}` : kind;
+    if (m) {
+        const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
+        $('fpvT').textContent = `T+${m.age.toFixed(1)}`;
+        $('fpvAlt').textContent = `${(agl * CFG.DISPLAY_SCALE / 1000).toFixed(2)} km`;
+        $('fpvSpd').textContent = `M ${(m.speed * CFG.DISPLAY_SCALE / 343 / 2.2).toFixed(2)}`;
+        $('fpvRng').textContent = `${(m.pos.distanceTo(m.target) * CFG.DISPLAY_SCALE / 1000).toFixed(1)} km`;
+    } else { $('fpvT').textContent = 'T−'; $('fpvAlt').textContent = '—'; $('fpvSpd').textContent = '—'; $('fpvRng').textContent = '—'; }
+    $('fpvRec').classList.toggle('blink', !!m);
 }
 
 // ---------------------------------------------------------------- loop
 const timer = new THREE.Timer();
 const env = { sunDir: new THREE.Vector3(), sunStrength: 1, skyCol: new THREE.Color(), gndCol: new THREE.Color(), moonDir: new THREE.Vector3(), moonCol: new THREE.Color() };
 
+const _fx = { fpv: 0, lost: 0, heat: 0 };
+function postFx() {
+    const f = W.rig.fpv;
+    // onboard body camera stares into the plume and the lit ground cloud at liftoff: stop the
+    // exposure down there (a real camera's auto-exposure does the same) and open up with altitude
+    let ek = 1;
+    if (f.active && f.kind === 'BODY' && f.missile && f.missile.alive) {
+        const agl = f.missile.pos.y - gnd(f.missile.pos.x, f.missile.pos.z);
+        ek = lerp(0.2, 1, smoothstep(10, 500, agl));
+    }
+    if (W.sky.exposure) renderer.toneMappingExposure = W.sky.exposure * ek;
+    _fx.fpv = f.active ? 1 : 0; _fx.lost = f.active ? f.lost : 0; _fx.heat = f.active ? f.heat : 0;
+    return _fx;
+}
+
 function loop() {
     requestAnimationFrame(loop);
     const rawDt = timer.update().getDelta();
     if (state.paused) return;
     simulate(Math.min(rawDt, 1 / 20));
-    W.post.render(Math.min(rawDt, 1 / 20), state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness);
+    W.post.render(Math.min(rawDt, 1 / 20), state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness, postFx());
     W.adapt.update(rawDt * 1000);
 }
 
@@ -276,6 +319,29 @@ function simulate(dt) {
     const track = state.track && state.track.alive ? state.track : W.missiles.flying[W.missiles.flying.length - 1] || null;
     if (track) state.track = track;
     W.battery.update(dt, t, night);
+    // launcher countdown pips in the last three seconds of erection
+    for (const tel of W.battery.tels) {
+        if (tel.state === 'ERECT') {
+            const k = Math.ceil(6 - tel.t);
+            if (k >= 1 && k <= 3 && tel._pipK !== k) { tel._pipK = k; playCountdownPip(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z); }
+        } else tel._pipK = null;
+    }
+    // incoming warhead audio: hypersonic roar while heating, sampled whistle timed to end on
+    // impact, double sonic crack as it enters the terminal dive
+    for (const m of W.missiles.list) {
+        if (!m.alive) continue;
+        const re = m.phase === 'REENTRY' || m.phase === 'TERMINAL';
+        if (re && !m.incoming && m.heat > 0.05) m.incoming = startIncoming(m.pos.x, m.pos.y, m.pos.z);
+        if (m.incoming) m.incoming.update(m.pos, m.heat);
+        if (m.phase === 'TERMINAL') {
+            if (!m.boomed) { m.boomed = true; playSonicBoom(m.pos.x, m.pos.y, m.pos.z); }
+            const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
+            const tti = agl / Math.max(30, -m.vel.y);
+            if (!m.whistle && tti < 1.15) m.whistle = playIncomingWhistle(m.pos.x, m.pos.y, m.pos.z, tti);
+            if (m.whistle) m.whistle.update(m.pos);
+        }
+    }
+    setAmbient(W.sky.nightness, clamp(W.rig.shake, 0, 1));
     W.missiles.update(dt, t, hooks);
     for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.phase !== 'COAST' && m.thrusting) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
     W.explosions.update(dt, t);
@@ -291,7 +357,13 @@ function simulate(dt) {
     }
     shock = clamp(W.rig.shake, 0, 1);
 
-    W.rig.update(dt, t, { batteryCenter: W.batteryCenter, target: state.target, trackMissile: state.track && state.track.alive ? state.track : null, lastImpact: state.lastImpact });
+    const padTel = W.battery.tels.find(x => x.missile);
+    for (const m of W.missiles.list) m.camRide = W.rig.fpv.active && W.rig.fpv.missile === m && W.rig.fpv.kind === 'BODY';
+    W.rig.update(dt, t, {
+        batteryCenter: W.batteryCenter, target: state.target, lastImpact: state.lastImpact,
+        trackMissile: state.track && state.track.alive ? state.track : null,
+        missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
+    });
     updateListener(camera);
 
     env.sunDir.copy(W.sky.sunDir);
@@ -318,12 +390,12 @@ window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    if (W) { W.post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio()); W.map.resize(); }
+    if (W) { W.post.setSize(window.innerWidth, window.innerHeight, Math.min(W.adapt.dpr, renderer.getPixelRatio())); W.map.resize(); }
 });
 // expose for debugging / automated checks
 window.__balistik = {
     get W() { return W; }, state, fire, pickTarget, setTime,
     // advance the simulation deterministically (used for automated visual checks)
-    step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); W.post.render(dt, state.elapsed, 0, W.sky.nightness); },
-    render() { W.post.render(1 / 60, state.elapsed, 0, W.sky.nightness); },
+    step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); W.post.render(dt, state.elapsed, 0, W.sky.nightness, postFx()); },
+    render() { W.post.render(1 / 60, state.elapsed, 0, W.sky.nightness, postFx()); },
 };

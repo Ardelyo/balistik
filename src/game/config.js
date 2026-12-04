@@ -76,5 +76,11 @@ export function gnd(x, z) {
 
 export function lerp(a, b, t) { return a + (b - a) * t; }
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+// Delay between seeing and hearing an event. Distances in this world are compressed (the HUD
+// shows them x40), so true 343 m/s timing on world metres matches neither the map nor what a
+// player expects; a short, distance-scaled delay keeps the "see first, hear after" cue
+// without the impact sound feeling late.
+export function soundDelay(d) { return Math.min(0.32, d / 1800); }
+
 export function smoothstep(a, b, v) { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
 export function rand(a = 0, b = 1) { return a + Math.random() * (b - a); }
