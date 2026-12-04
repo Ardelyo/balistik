@@ -2,7 +2,23 @@
 
 Simulator rudal balistik 3D berbasis **three.js** dan **Web Audio API**. Satu baterai berisi tiga TEL (truk peluncur 8x8) menembakkan rudal ke kompleks sasaran. Simulator ini memodelkan fisika terbang tiap fase, re-entry hulu ledak, ledakan dengan kerusakan berbasis fisika, dan langit malam yang realistis. Berjalan di desktop maupun ponsel.
 
+Ada dua mode permainan: **Mode Misi** (enam misi bertahap dengan sasaran, rudal terbatas, batas waktu, dan bintang) dan **Mode Bebas** (sandbox tanpa batas).
+
 ## Fitur
+
+### Mode Misi
+- **Enam misi bertahap**, dibuka berurutan. Misi 1 adalah latihan dengan petunjuk langkah demi langkah.
+  1. LATIHAN TEMBAK: tangki BBM Depo Alfa.
+  2. BUTAKAN MATA: radar Radar Delta.
+  3. SAYAP PATAH: hangar dan kendaraan Hangar Echo, dengan batas waktu.
+  4. PRESISI: gedung Depo Alfa tanpa merobohkan satu pun rumah warga di desa sebelahnya.
+  5. API DI KILANG: tangki dan radar Kilang Charlie, dengan batas waktu dan batas korban sipil.
+  6. BADAI BAJA: tiga sektor sekaligus dalam lima menit.
+- **Aturan**: rudal terbatas per misi, batas waktu (sebagian misi), dan batas korban sipil (sebagian misi). Misi gagal bila rudal habis, waktu habis, atau korban sipil melebihi batas.
+- **Bintang**: ★ selesai, ★ hemat rudal (≤ batas par), ★ cepat (≤ waktu par). Rumah warga yang roboh membatasi hasil ke satu bintang. Skor memperhitungkan sisa rudal, waktu, dan korban sipil.
+- **Desa sipil**: Desa Sukamaju dan Desa Karangsari berdiri di dekat dua kompleks militer. Rumahnya berwarna cat, ditandai hijau di peta, dan memicu peringatan saat dikunci sebagai sasaran.
+- **Penanda sasaran**: chevron merah di atas setiap sasaran misi yang belum hancur, dan kotak merah berkedip di peta taktis.
+- **Progres tersimpan** di browser (bintang, skor terbaik, waktu terbaik). Menu misi menjeda jam misi.
 
 ### Visual
 - **Langit fisik**: langit Preetham untuk siang, senja dan fajar, peta bintang Bima Sakti asli dengan rotasi sidereal, bulan bertekstur dengan fase, cahaya bulan sebagai cahaya utama di malam hari, dan airglow di cakrawala.
@@ -90,6 +106,7 @@ Simulator rudal balistik 3D berbasis **three.js** dan **Web Audio API**. Satu ba
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
 | Peta | `M` | Tombol peta |
 | Output audio (binaural, stereo, 5.1, 7.1) | Chip **AUDIO** | Chip **AUDIO** |
+| Daftar misi / jeda | `Esc` | Chip **☰ MISI** |
 
 Kamera **FPV** (orang pertama) menempel pada rudal: kamera badan yang menghadap ke belakang saat fase dorong (seperti rekaman onboard peluncuran nyata), lalu kamera hidung pada hulu ledak setelah pemisahan, lengkap dengan kilau plasma saat re-entry dan layar **SINYAL HILANG** saat tumbukan. Sebelum peluncuran, kamera ini menampilkan rudal yang masih berdiri di peluncur.
 
@@ -103,12 +120,12 @@ npm run dev      # http://localhost:5173
 npm run build    # output ke dist/
 ```
 
-Butuh browser dengan WebGL2. Suara aktif setelah menekan **MULAI**.
+Butuh browser dengan WebGL2. Suara aktif setelah ketukan atau klik pertama.
 
 ## Struktur
 
 - `src/engine/`: renderer pendukung (langit, medan, post-processing, kumpulan lampu, audio, aset, kualitas).
-- `src/game/`: rudal dan fisika terbang, TEL dan baterai, partikel, ledakan, puing, sasaran, konfigurasi dunia.
+- `src/game/`: rudal dan fisika terbang, TEL dan baterai, partikel, ledakan, puing, sasaran, misi, konfigurasi dunia.
 - `src/ui/`: rig kamera dan kontrol sentuh, peta taktis.
 - `public/assets/`: tekstur dan audio (disalin apa adanya oleh Vite).
 - `plans/phase_4_visual_overhaul.md`: tinjauan, catatan riset foto, dan rancangan teknis overhaul visual.

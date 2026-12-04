@@ -15,6 +15,7 @@ import { Targets } from './game/targets.js';
 import { Explosions } from './game/explosions.js';
 import { CameraRig } from './ui/controls.js';
 import { TacticalMap } from './ui/tacticalMap.js';
+import { MISSIONS, MissionRun, ObjectiveMarkers, loadProgress, isUnlocked, totalStars, fmtTime, objectiveLabel, TYPE_NAME } from './game/missions.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,7 +37,14 @@ let W = null; // world, created after assets load
 const state = {
     time: 0.915, timeTarget: null, target: null, targetName: null, count: 3, fired: 0, muted: false,
     lastImpact: null, elapsed: 0, track: null, envT: -1,
+    mission: null, inGame: false, menuPaused: false, impacts: 0,
 };
+
+// a restart (new mission, retry) reloads the page so the world is rebuilt from scratch;
+// the choice survives the reload in sessionStorage
+const LAUNCH_KEY = 'balistik.launch';
+const PENDING = (() => { try { const v = JSON.parse(sessionStorage.getItem(LAUNCH_KEY)); sessionStorage.removeItem(LAUNCH_KEY); return v; } catch { return null; } })();
+function relaunch(v) { sessionStorage.setItem(LAUNCH_KEY, JSON.stringify(v)); location.reload(); }
 
 // time-of-day presets (computed from the sun model so DUSK/DAWN really are twilight)
 function sunY(t) { const a = (t - 0.25) * Math.PI * 2; const v = new THREE.Vector3(Math.cos(a) * 0.62, Math.sin(a) * 0.92, 0.42).normalize(); return v.y; }
@@ -60,18 +68,45 @@ loadAssets(renderer, (p, f) => { bar.style.width = `${Math.round(p * 85)}%`; boo
         // warm up: compile shaders before the user starts
         renderer.compile(scene, camera);
         bootStatus.textContent = `SIAP · GRAFIS ${Q.name.toUpperCase()}`;
-        bootBtn.disabled = false;
+        bootBtn.disabled = false; $('boot-mission').disabled = false;
+        const st = totalStars();
+        $('boot-progress').textContent = st ? `PROGRES MISI · ★ ${st}/${MISSIONS.length * 3}` : '';
         requestAnimationFrame(loop);
+        if (PENDING && PENDING.mode === 'mission' && MISSIONS[PENDING.id]) { $('boot').classList.add('gone'); openBrief(PENDING.id); }
+        else if (PENDING && PENDING.mode === 'free') startFree();
+        else if (PENDING && PENDING.mode === 'list') { $('boot').classList.add('gone'); openList(); }
     });
 
-bootBtn.addEventListener('click', () => {
-    initAudio();
-    $('audLbl').textContent = getAudioLayout();
+// the audio context needs a user gesture: the first tap anywhere starts it
+let audioOn = false;
+function ensureAudio() {
+    if (audioOn) return;
+    audioOn = true; initAudio(); $('audLbl').textContent = getAudioLayout();
+}
+window.addEventListener('pointerdown', ensureAudio, { capture: true });
+window.addEventListener('keydown', ensureAudio, { capture: true });
+
+bootBtn.addEventListener('click', () => { ensureAudio(); startFree(); });
+$('boot-mission').addEventListener('click', () => { ensureAudio(); $('boot').classList.add('gone'); openList(); });
+
+function enterGame() {
     $('boot').classList.add('gone');
     $('hud').hidden = false;
+    state.inGame = true;
+    requestAnimationFrame(() => W.map.resize());
+}
+// a world that has seen any shot is rebuilt before a new run starts
+const worldDirty = () => state.fired > 0 || W.targets.stats.destroyed > 0 || W.targets.stats.civilianLost > 0;
+
+function startFree() {
+    closeMenu();
+    if (state.inGame && worldDirty()) { relaunch({ mode: 'free' }); return; }
+    state.mission = null; W.markers.clear();
+    enterGame();
+    $('mhud').hidden = true; $('killRow').hidden = false; $('menuLbl').textContent = 'MISI';
+    setHint(null);
     toast(isTouch ? 'KETUK PETA UNTUK MEMILIH SASARAN' : 'KLIK PETA UNTUK MEMILIH SASARAN');
-    W.map.resize();
-});
+}
 
 // ---------------------------------------------------------------- world
 function buildWorld() {
@@ -109,7 +144,8 @@ function buildWorld() {
     const envScene = new THREE.Scene();
     const envSky = new THREE.Mesh(sky.sky.geometry, sky.sky.material); envSky.scale.setScalar(9000); envScene.add(envSky);
     const batteryCenter = new THREE.Vector3(-3, gnd(0, 40) + 1, 40);
-    W = { sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter };
+    const markers = new ObjectiveMarkers(scene);
+    W = { sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
     $('qLbl').textContent = Q.name.toUpperCase();
@@ -145,6 +181,7 @@ const hooks = {
         const inside = hit && hit.structure && (hit.structure.type === 'building' || hit.structure.type === 'hangar');
         W.explosions.detonate(p, 1.0, { direct: hit, W: 450, kind: inside ? 'structure' : 'ground' });
         state.lastImpact = { p: p.clone(), t: state.elapsed };
+        state.impacts++;
     },
     onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15, kind: 'booster' }),
     onSeparation: (p) => {
@@ -168,25 +205,45 @@ function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'I
 
 function pickTarget(x, z) {
     playUIClick(1800);
-    const s = W.targets.nearest(x, z, 70);
-    if (s) { x = s.center.x; z = s.center.z; state.targetName = `${s.compound.name} · ${({ building: 'GEDUNG', hangar: 'HANGAR', tank: 'TANGKI BBM', radar: 'RADAR', vehicle: 'KENDARAAN' })[s.type]}`; }
+    // in a mission, prefer the open objective under the cursor over anything else nearby
+    const run = state.mission;
+    let s = run ? W.targets.nearest(x, z, 26, (c) => run.isOpenTarget(c)) : null;
+    if (!s) s = W.targets.nearest(x, z, 70);
+    if (s) { x = s.center.x; z = s.center.z; state.targetName = `${s.compound.name} · ${s.civilian ? 'RUMAH WARGA' : TYPE_NAME[s.type]}`; }
     else state.targetName = `GRID ${Math.round(x * CFG.DISPLAY_SCALE / 1000)} / ${Math.round(-z * CFG.DISPLAY_SCALE / 1000)}`;
     const R = Math.hypot(x - W.batteryCenter.x, z - W.batteryCenter.z);
     if (R < 140) { toast('SASARAN TERLALU DEKAT DENGAN BATERAI', true); return; }
     state.target = new THREE.Vector3(x, gnd(x, z), z);
+    state.targetCivilian = !!(s && s.civilian);
     $('tgtLbl').textContent = `${state.targetName} · ${(R * CFG.DISPLAY_SCALE / 1000).toFixed(0)} km`;
-    $('btn-fire').disabled = false;
-    toast('SASARAN TERKUNCI');
+    $('tgtLbl').classList.toggle('civ', state.targetCivilian);
+    $('btn-fire').disabled = !!(run && run.status !== 'RUNNING');
+    if (state.targetCivilian) toast('PERINGATAN · SASARAN SIPIL', true);
+    else toast(run && s && run.isOpenTarget(s) ? 'SASARAN MISI TERKUNCI' : 'SASARAN TERKUNCI');
     if (isTouch && $('map-panel').classList.contains('open')) setTimeout(() => $('map-panel').classList.remove('open'), 350);
 }
 
 function fire() {
     if (!state.target) { toast('PILIH SASARAN DI PETA', true); return; }
+    const run = state.mission;
+    if (run) {
+        if (run.status !== 'RUNNING') return;
+        if (run.ammo <= 0) { toast('RUDAL HABIS', true); return; }
+        if (state.count > run.ammo) setCount(run.ammo);
+        run.spend(state.count);
+    }
     playUIClick(600); playFireOrder();
     const tg = scatterTargets(state.target, state.count);
     W.battery.fire(tg);
     for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
     toast(`PERINTAH TEMBAK · ${state.count} RUDAL`);
+    if (run && run.ammo > 0 && state.count > run.ammo) setCount(run.ammo);
+}
+
+function setCount(n) {
+    const max = state.mission ? Math.max(1, state.mission.ammo) : CFG.MAX_SALVO;
+    state.count = clamp(n, 1, Math.min(CFG.MAX_SALVO, max));
+    $('countLbl').textContent = state.count;
 }
 
 function setTime(i) {
@@ -196,9 +253,9 @@ function setTime(i) {
 
 function bindUI() {
     $('btn-fire').addEventListener('click', fire);
-    const setCount = (n) => { state.count = clamp(n, 1, CFG.MAX_SALVO); $('countLbl').textContent = state.count; playUIClick(); };
-    $('btn-minus').addEventListener('click', () => setCount(state.count - 1));
-    $('btn-plus').addEventListener('click', () => setCount(state.count + 1));
+    $('btn-minus').addEventListener('click', () => { setCount(state.count - 1); playUIClick(); });
+    $('btn-plus').addEventListener('click', () => { setCount(state.count + 1); playUIClick(); });
+    bindMissionUI();
     $('btn-cam').addEventListener('click', () => { W.rig.cycle(); syncCamLabel(); playUIClick(); });
     $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
     $('btn-q').addEventListener('click', () => { const i = QUALITY_NAMES.indexOf(Q.name); setQuality(QUALITY_NAMES[(i + 1) % QUALITY_NAMES.length]); });
@@ -216,6 +273,8 @@ function bindUI() {
     $('tgt-info').addEventListener('click', () => { if (isTouch) { $('map-panel').classList.add('open'); requestAnimationFrame(() => W.map.resize()); } });
     window.addEventListener('keydown', (e) => {
         if (e.repeat) return;
+        if (e.code === 'Escape') { if (!$('mission-ui').hidden && state.inGame) closeMenu(); else if (state.inGame) openList(); return; }
+        if (!$('mission-ui').hidden) return;
         if (e.code === 'KeyF' || e.code === 'Space') fire();
         if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
@@ -239,6 +298,10 @@ function updateHUD(force) {
         return `<div class="row"><span class="k">${t.name}</span><span class="${cls}">${t.statusText}${t.queue.length ? ' · ' + t.queue.length : ''}</span></div>`;
     }).join('');
     const st = W.targets.stats; $('killLbl').textContent = `${st.destroyed}/${st.total}`;
+    updateMissionHUD();
+    // desktop: telemetry sits under the status panel, whose height changes with the mission
+    const tl = $('hud-tl');
+    $('telemetry').style.top = (window.innerWidth > 760 && window.innerHeight > 520) ? `${tl.offsetTop + tl.offsetHeight + 10}px` : '';
     const spl = getSPL();
     const sl = $('splLbl'); sl.textContent = spl > 30 ? `${spl.toFixed(0)} dB` : '— dB';
     sl.classList.toggle('warn', spl >= 120);
@@ -282,6 +345,165 @@ function updateFpvOverlay() {
         $('fpvRng').textContent = `${(m.pos.distanceTo(m.target) * CFG.DISPLAY_SCALE / 1000).toFixed(1)} km`;
     } else { $('fpvT').textContent = 'T−'; $('fpvAlt').textContent = '—'; $('fpvSpd').textContent = '—'; $('fpvRng').textContent = '—'; }
     $('fpvRec').classList.toggle('blink', !!m);
+}
+
+// ---------------------------------------------------------------- mission mode
+const TOD_NAMES = ['MALAM', 'FAJAR', 'SIANG', 'SENJA'];
+let resultShown = false, hintStep = 0, hintT = 0;
+
+function startMission(i) {
+    const def = MISSIONS[i];
+    if (!def) return;
+    if (state.inGame && worldDirty()) { relaunch({ mode: 'mission', id: i }); return; }
+    closeMenu();
+    enterGame();
+    const run = new MissionRun(def, W.targets, state.elapsed);
+    state.mission = run; resultShown = false;
+    state.time = TOD[def.tod].t; state.envT = -1; setTime(def.tod); state.timeTarget = null;
+    state.target = null; $('tgtLbl').textContent = 'BELUM DIPILIH'; $('btn-fire').disabled = true;
+    setCount(def.salvo || 1);
+    W.markers.set(run);
+    $('mhud').hidden = false; $('killRow').hidden = true;
+    $('mhName').textContent = `${i + 1} · ${def.name}`;
+    $('menuLbl').textContent = `MISI ${i + 1}`;
+    $('mhCivRow').hidden = run.civilian.length === 0;
+    hintStep = 0; hintT = 0;
+    if (def.tutorial) setHint(1, isTouch ? 'BUKA PETA TAKTIS, LALU KETUK TANGKI BBM DI DEPO ALFA (KOTAK MERAH BERKEDIP)' : 'KLIK TANGKI BBM DI DEPO ALFA PADA PETA TAKTIS (KOTAK MERAH BERKEDIP)');
+    else { setHint(0, 'SASARAN MISI DITANDAI ▼ MERAH DI LAYAR DAN KOTAK MERAH DI PETA'); hintT = 7; }
+    toast(`MISI ${i + 1} · ${def.name}`);
+}
+
+function setHint(step, text) {
+    const h = $('hint');
+    if (step === null) { h.hidden = true; return; }
+    $('hintStep').textContent = step ? `LANGKAH ${step}` : 'INFO';
+    $('hintStep').hidden = false;
+    $('hintText').textContent = text;
+    h.hidden = false;
+    h.style.animation = 'none'; void h.offsetWidth; h.style.animation = '';
+}
+
+// tutorial steps for the first mission advance on what the player has done
+function updateHints() {
+    const run = state.mission;
+    if (hintT > 0) { hintT -= 0.1; if (hintT <= 0) setHint(null); }
+    if (!run || !run.def.tutorial || run.status !== 'RUNNING') return;
+    if (hintStep === 0 && state.target) { hintStep = 1; setHint(2, 'SATU RUDAL SUDAH CUKUP. TEKAN TEMBAK' + (isTouch ? '' : ' (ATAU F / SPASI)')); }
+    else if (hintStep === 1 && run.used > 0) { hintStep = 2; setHint(3, isTouch ? 'RUDAL DIPERINTAHKAN · KETUK KAM UNTUK GANTI KAMERA' : 'RUDAL DIPERINTAHKAN · C GANTI KAMERA · V KAMERA ONBOARD'); }
+    else if (hintStep === 2 && state.impacts > 0) { hintStep = 3; setHint(4, 'SASARAN HANCUR BERUBAH MERAH DI PETA · TEMBAK LAGI BILA MASIH ADA'); hintT = 9; }
+}
+
+function updateMission() {
+    const run = state.mission;
+    if (!run) return;
+    const before = run.status;
+    run.update({ now: state.elapsed, inFlight: W.missiles.flying.length, queued: W.battery.queued, lastImpactT: state.lastImpact ? state.lastImpact.t : null });
+    updateHints();
+    if (before === 'RUNNING' && run.status !== 'RUNNING') {
+        $('btn-fire').disabled = true;
+        setHint(null);
+        toast(run.status === 'SUCCESS' ? 'MISI BERHASIL' : `MISI GAGAL · ${run.reason}`, run.status !== 'SUCCESS');
+    }
+    // let the last explosion play out before the debrief
+    if (run.status !== 'RUNNING' && !resultShown && state.elapsed - run.endT > (run.status === 'SUCCESS' ? 4.5 : 3)) { resultShown = true; openResult(); }
+}
+
+function updateMissionHUD() {
+    const run = state.mission;
+    if (!run) return;
+    $('mhObj').innerHTML = run.objectives.map(o => {
+        const done = o.done >= o.need;
+        return `<div class="obj${done ? ' done' : ''}"><i>${done ? '✓' : '◆'}</i><span>${TYPE_NAME[o.type]} · ${o.compound}</span><span>${Math.min(o.done, o.need)}/${o.need}</span></div>`;
+    }).join('');
+    const d = run.def;
+    const clock = $('mhClock');
+    if (d.timeLimit) { const left = d.timeLimit - run.time; clock.textContent = fmtTime(left); clock.classList.toggle('warn', run.status === 'RUNNING' && left < 30); }
+    else { clock.textContent = fmtTime(run.time); clock.classList.remove('warn'); }
+    $('mhAmmo').textContent = `${run.ammo}/${d.missiles}`;
+    $('mhAmmo').classList.toggle('warn', run.ammo <= 1 && run.status === 'RUNNING');
+    $('mhCiv').textContent = d.civLimit !== undefined ? `${run.civLost} / MAKS ${d.civLimit}` : `${run.civLost}`;
+    $('mhCiv').classList.toggle('warn', run.civLost > 0);
+}
+
+function showCard(id) {
+    const ui = $('mission-ui'); ui.hidden = false;
+    for (const c of ['mlist', 'mbrief', 'mresult']) $(c).hidden = c !== id;
+}
+function closeMenu() {
+    $('mission-ui').hidden = true;
+    if (state.menuPaused) { state.menuPaused = false; state.paused = false; }
+}
+function pauseForMenu() {
+    // pause a running mission while its menu is open so the clock does not run
+    if (state.inGame && state.mission && state.mission.status === 'RUNNING' && !state.paused) { state.menuPaused = true; state.paused = true; }
+}
+
+function openList() {
+    pauseForMenu();
+    const prog = loadProgress();
+    $('mStars').textContent = `★ ${totalStars(prog)}/${MISSIONS.length * 3}`;
+    $('mGrid').innerHTML = MISSIONS.map((m, i) => {
+        const p = prog[m.id], st = p ? p.stars : 0, open = isUnlocked(i, prog);
+        const stars = [0, 1, 2].map(k => k < st ? '★' : '<span class="off">★</span>').join('');
+        return `<button class="m-mission" data-i="${i}" ${open ? '' : 'disabled'}><span class="n">MISI ${i + 1}${open ? '' : ' · TERKUNCI'}</span><span class="t">${m.name}</span><span class="a">${m.area} · ${TOD_NAMES[m.tod]}</span><span class="s">${stars}</span></button>`;
+    }).join('');
+    $('m-close').hidden = !state.inGame;
+    $('m-close').textContent = state.mission && state.mission.status === 'RUNNING' ? 'LANJUTKAN' : 'TUTUP';
+    showCard('mlist');
+}
+
+function openBrief(i) {
+    pauseForMenu();
+    const d = MISSIONS[i];
+    state.briefIdx = i;
+    $('bTitle').textContent = `MISI ${i + 1} · ${d.name}`;
+    $('bArea').textContent = d.area;
+    $('bText').textContent = d.brief;
+    const comps = W.targets.compounds;
+    const items = d.objectives.map(o => {
+        const c = comps.find(x => x.name === o.compound);
+        const n = c ? c.structures.filter(s => s.type === o.type).length : 0;
+        return `<li>HANCURKAN ${objectiveLabel(o, o.count === 'all' ? n : Math.min(o.count, n))}</li>`;
+    });
+    if (d.civLimit !== undefined) items.push(`<li class="civ">${d.civLimit === 0 ? 'JANGAN ROBOHKAN RUMAH WARGA' : `KORBAN SIPIL MAKSIMAL ${d.civLimit} RUMAH`}</li>`);
+    $('bObj').innerHTML = items.join('');
+    $('bAmmo').textContent = d.missiles;
+    $('bTime').textContent = d.timeLimit ? fmtTime(d.timeLimit) : 'TIDAK ADA';
+    $('bTod').textContent = TOD_NAMES[d.tod];
+    $('bStars').innerHTML = [`SELESAIKAN MISI`, `PAKAI MAKSIMAL ${d.par.missiles} RUDAL`, `SELESAI DALAM ${fmtTime(d.par.time)}`].map(x => `<li>${x}</li>`).join('') + '<li class="civ">RUMAH WARGA ROBOH = MAKSIMAL 1 BINTANG</li>';
+    showCard('mbrief');
+}
+
+function openResult() {
+    const run = state.mission, d = run.def, ok = run.status === 'SUCCESS';
+    $('rTitle').textContent = `MISI ${run.index + 1}`;
+    $('rName').textContent = d.name;
+    const out = $('rOutcome'); out.textContent = ok ? 'MISI BERHASIL' : 'MISI GAGAL'; out.classList.toggle('fail', !ok);
+    $('rReason').textContent = run.reason;
+    const n = ok ? run.result.stars : 0;
+    $('rStars').innerHTML = [0, 1, 2].map(k => k < n ? '★' : '<span class="off">★</span>').join('');
+    $('rAmmo').textContent = `${run.used}/${d.missiles}`;
+    $('rTime').textContent = fmtTime(run.time);
+    $('rCiv').textContent = run.civLost;
+    $('rScore').textContent = ok ? run.result.score : '—';
+    $('rRecord').textContent = ok && run.result.record && run.result.prevBest > 0 ? 'REKOR BARU' : (ok && run.result.record ? 'SKOR TERSIMPAN' : '');
+    const next = run.index + 1;
+    $('r-next').hidden = !(ok && next < MISSIONS.length);
+    $('r-retry').classList.toggle('alt', ok && next < MISSIONS.length);
+    showCard('mresult');
+}
+
+function bindMissionUI() {
+    $('btn-menu').addEventListener('click', () => { playUIClick(); openList(); });
+    $('mGrid').addEventListener('click', (e) => { const b = e.target.closest('.m-mission'); if (b && !b.disabled) { playUIClick(1400); openBrief(+b.dataset.i); } });
+    $('m-free').addEventListener('click', () => { playUIClick(); startFree(); });
+    $('m-close').addEventListener('click', () => { playUIClick(); closeMenu(); });
+    $('b-back').addEventListener('click', () => { playUIClick(); openList(); });
+    $('b-start').addEventListener('click', () => { ensureAudio(); playUIClick(600); startMission(state.briefIdx); });
+    $('r-list').addEventListener('click', () => { playUIClick(); openList(); });
+    $('r-view').addEventListener('click', () => { playUIClick(); closeMenu(); });
+    $('r-retry').addEventListener('click', () => { playUIClick(); startMission(state.mission.index); });
+    $('r-next').addEventListener('click', () => { playUIClick(); startMission(state.mission.index + 1); });
 }
 
 // ---------------------------------------------------------------- loop
@@ -368,6 +590,7 @@ function simulate(dt) {
     W.targets.update(dt, t, night);
     W.terrain.update(dt, t);
     W.lights.update(dt);
+    if (state.mission) W.markers.update(t);
 
     // shocks arriving at the camera
     let shock = 0;
@@ -395,10 +618,12 @@ function simulate(dt) {
 
     hudT -= dt;
     if (hudT <= 0 && !$('hud').hidden) {
-        hudT = 0.1; updateHUD();
+        hudT = 0.1;
+        updateMission();
+        updateHUD();
         W.map.draw(0.1, {
             battery: W.batteryCenter, compounds: W.targets.compounds, missiles: W.missiles.flying, impacts: W.explosions.mapMarks,
-            target: state.target, tels: W.battery.tels.map(t => t.worldPos), cam: camera.position,
+            target: state.target, tels: W.battery.tels.map(t => t.worldPos), cam: camera.position, mission: state.mission,
             camYaw: Math.atan2(-new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).x, -new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).z),
         });
     }
@@ -413,7 +638,7 @@ window.addEventListener('resize', () => {
 });
 // expose for debugging / automated checks
 window.__balistik = {
-    get W() { return W; }, state, fire, pickTarget, setTime,
+    get W() { return W; }, state, fire, pickTarget, setTime, startMission, startFree, openList, MISSIONS,
     audio: { getSPL, setAudioLayout, audioLayouts, getAudioLayout, maxOutputChannels },
     // advance the simulation deterministically (used for automated visual checks)
     step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); W.post.render(dt, state.elapsed, 0, W.sky.nightness, postFx()); },
