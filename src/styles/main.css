@@ -95,6 +95,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .tele-grid div { display: flex; flex-direction: column; }
 .tele-grid b { font-size: 20px; font-weight: 600; color: #fff1d6; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .tele-grid i { font-style: normal; font-size: 9px; color: var(--amber-dim); }
+.tele-sub { display: flex; justify-content: space-between; margin-top: 9px; font-size: 9px; letter-spacing: .14em; color: var(--amber-dim); font-variant-numeric: tabular-nums; }
 .tele-bar { height: 3px; background: var(--amber-faint); margin: 12px 0 4px; }
 #tHeat { height: 100%; width: 0; background: linear-gradient(90deg, #ff8a2a, #fff2c0); box-shadow: 0 0 10px #ff7a20; }
 
@@ -146,6 +147,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
   .chip { min-height: 34px; padding: 0 9px; font-size: 9px; }
   #telemetry { width: 190px; padding: 8px 10px; top: auto; bottom: calc(150px + var(--sab)); left: calc(8px + var(--sal)); }
   .tele-grid b { font-size: 16px; }
+  .tele-grid div:nth-child(n+5), .tele-sub { display: none; }
   #map-panel { width: auto; left: calc(8px + var(--sal)); right: calc(8px + var(--sar)); bottom: calc(8px + var(--sab)); }
   #map-panel #map-wrap, #map-panel #map-hint { display: none; }
   #map-panel.open #map-wrap { display: block; }
@@ -203,3 +205,5 @@ body.fpv-on #hud-tl { opacity: .55; }
   #fpv .fpv-bottom b { font-size: 12px; }
   #fpv .fpv-corner { display: none; }
 }
+#splLbl { font-variant-numeric: tabular-nums; }
+#splLbl.warn { color: var(--red); }

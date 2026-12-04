@@ -1,4 +1,5 @@
 import { CFG, baseHeight, lerp } from '../game/config.js';
+import { audibleRange, LEVELS } from '../engine/audio.js';
 
 // Tactical map: hill-shaded relief, compounds, battery, live tracks, impacts.
 const HALF = CFG.MAP_WORLD / 2;
@@ -95,6 +96,21 @@ export class TacticalMap {
             g.beginPath(); g.arc(x, y, 2.2 * k, 0, Math.PI * 2); g.fill();
         }
         for (const id of this.tracks.keys()) if (!live.has(id)) this.tracks.delete(id);
+        // acoustic footprint of each blast: inside the inner ring the peak level exceeds
+        // 140 dB (hearing damage), inside the outer ring 120 dB (threshold of pain)
+        for (const e of state.impacts) {
+            const [x, y] = this.w2m(e.x, e.z), u = 1 - e.life / 4;
+            const lvl = LEVELS.explosion + 20 * Math.log10(Math.max(0.05, e.S));
+            g.setLineDash([2 * k, 2.5 * k]); g.lineWidth = 1 * k;
+            g.font = `${6 * k}px ui-monospace, monospace`;
+            for (const [db, col] of [[120, '120,200,255'], [140, '255,120,255']]) {
+                const r = audibleRange(lvl, db) / CFG.MAP_WORLD * S * Math.min(1, u * 4);
+                g.strokeStyle = `rgba(${col},${0.55 * (1 - u * 0.7)})`;
+                g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+                if (e.S >= 0.9 && r > 12 * k) { g.fillStyle = `rgba(${col},${0.7 * (1 - u * 0.7)})`; g.fillText(`${db} dB`, x + r * 0.71 + 2, y + r * 0.71); }
+            }
+            g.setLineDash([]);
+        }
         // impacts
         for (const e of state.impacts) {
             const [x, y] = this.w2m(e.x, e.z), u = 1 - e.life / 4;

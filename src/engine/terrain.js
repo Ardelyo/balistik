@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CFG, gnd, baseHeight, craters, clamp } from '../game/config.js';
+import { CFG, gnd, baseHeight, craters, clamp, overpressure } from '../game/config.js';
 import { TEX } from './assets.js';
 
 // PBR desert terrain (Poly Haven textures) with:
@@ -8,6 +8,7 @@ import { TEX } from './assets.js';
 //  - real-time crater deformation of the mesh (and of gnd() for physics)
 
 const DMG_RES = 512;
+const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _q5 = new THREE.Quaternion(), _s4 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _a4 = new THREE.Vector3(), _c4 = new THREE.Color();
 
 // Keep the launch-observation sight line clear: the follow camera films liftoff from a
 // fixed point ~(-43, 170) behind the battery (~(-3, 50)); a boulder there blocks the shot.
@@ -147,6 +148,7 @@ export class Terrain {
         const nB = quality.name === 'low' ? 250 : 700;
         const bushes = new THREE.InstancedMesh(bushGeo, bushMat, nB);
         const col = new THREE.Color();
+        this.bushData = [];
         for (let i = 0; i < nB; i++) {
             const a = Math.random() * Math.PI * 2, r = 40 + Math.pow(Math.random(), 0.6) * 1300;
             const x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -156,8 +158,92 @@ export class Terrain {
             s.set(sc * 1.4, sc * 0.7, sc * 1.4);
             m.compose(v, q, s); bushes.setMatrixAt(i, m);
             bushes.setColorAt(i, col.setHSL(0.13 + Math.random() * 0.06, 0.35, 0.18 + Math.random() * 0.1));
+            this.bushData.push({ x, z, sc, rotY: q.clone(), state: 0 });
         }
         scene.add(bushes);
+        this.bushes = bushes;
+        for (const r of this.rockData) r.state = 0;
+        this.rockMats = [];
+        for (let i = 0; i < nRocks; i++) { const mm = new THREE.Matrix4(); rocks.getMatrixAt(i, mm); this.rockMats.push(mm); }
+    }
+
+    // Landscape response to a blast of W kg TNT, by peak overpressure at each object:
+    //  rocks  > 60 kPa thrown as debris, > 22 kPa shoved and tipped away from the burst
+    //  scrub  > 120 kPa vaporised, > 30 kPa flattened away from the burst and burnt (some
+    //         keep burning), > 10 kPa scorched
+    blast(x, z, W, onRock, onFire) {
+        const m = _m4, q = _q4, s = _s4, v = _v4;
+        let rocksDirty = false, bushDirty = false;
+        for (let i = 0; i < this.rockData.length; i++) {
+            const r = this.rockData[i];
+            if (r.state === 2) continue;
+            const dx = r.x - x, dz = r.z - z, d = Math.hypot(dx, dz);
+            if (d > 120) continue;
+            const ps = overpressure(d, W);
+            if (ps < 22) continue;
+            const ux = dx / (d || 1), uz = dz / (d || 1);
+            if (ps > 60 && r.sc < 2.2) {
+                r.state = 2; m.makeScale(0, 0, 0); this.rocks.setMatrixAt(i, m); rocksDirty = true;
+                const sp = Math.min(55, 6 + ps * 0.06) / Math.sqrt(r.sc);
+                onRock && onRock(v.set(r.x, gnd(r.x, r.z) + r.sc * 0.4, r.z), new THREE.Vector3(ux * sp, sp * 0.6 + Math.random() * 6, uz * sp), new THREE.Vector3(r.sc * 0.9, r.sc * 0.6, r.sc * 0.9));
+            } else {
+                // shoved outward and tipped
+                const push = Math.min(4, (ps - 22) / 40) / Math.max(0.6, r.sc);
+                r.x += ux * push; r.z += uz * push; r.state = 1;
+                this.rockMats[i].decompose(v, q, s);
+                q.premultiply(_q5.setFromAxisAngle(_a4.set(uz, 0, -ux), Math.min(0.9, push * 0.35)));
+                v.set(r.x, gnd(r.x, r.z) + r.sc * 0.15, r.z);
+                this.rockMats[i].compose(v, q, s); this.rocks.setMatrixAt(i, this.rockMats[i]); rocksDirty = true;
+            }
+        }
+        const col = _c4;
+        for (let i = 0; i < this.bushData.length; i++) {
+            const b = this.bushData[i];
+            if (b.state === 3) continue;
+            const dx = b.x - x, dz = b.z - z, d = Math.hypot(dx, dz);
+            if (d > 160) continue;
+            const ps = overpressure(d, W);
+            if (ps < 10) continue;
+            if (ps > 120) { b.state = 3; m.makeScale(0, 0, 0); this.bushes.setMatrixAt(i, m); bushDirty = true; continue; }
+            if (ps > 30 && b.state < 2) {
+                b.state = 2;
+                const ux = dx / (d || 1), uz = dz / (d || 1);
+                q.copy(b.rotY).premultiply(_q5.setFromAxisAngle(_a4.set(uz, 0, -ux), 1.1));
+                v.set(b.x + ux * 0.6, gnd(b.x, b.z) + b.sc * 0.08, b.z + uz * 0.6);
+                s.set(b.sc * 1.6, b.sc * 0.22, b.sc * 1.2);
+                m.compose(v, q, s); this.bushes.setMatrixAt(i, m);
+                this.bushes.setColorAt(i, col.setRGB(0.035, 0.03, 0.025)); bushDirty = true;
+                if (Math.random() < 0.22 && onFire) onFire(new THREE.Vector3(b.x, gnd(b.x, b.z), b.z), 0.8 + b.sc * 0.6);
+            } else if (b.state < 1) {
+                b.state = 1;
+                this.bushes.setColorAt(i, col.setRGB(0.09, 0.075, 0.05)); bushDirty = true;
+            }
+        }
+        if (rocksDirty) this.rocks.instanceMatrix.needsUpdate = true;
+        if (bushDirty) { this.bushes.instanceMatrix.needsUpdate = true; if (this.bushes.instanceColor) this.bushes.instanceColor.needsUpdate = true; }
+    }
+
+    // Radial rays of ejected soil around a crater (disturbed-soil channel of the damage map)
+    paintRays(x, z, len, n) {
+        const d = this.dmgData;
+        for (let k = 0; k < n; k++) {
+            const a = (k / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+            const L = len * (0.5 + Math.random() * 0.7);
+            const steps = Math.ceil(L / (CFG.TERRAIN_SZ / DMG_RES) * 1.5);
+            for (let i = 0; i <= steps; i++) {
+                const f = i / steps;
+                const [px, py] = this.worldToDmg(x + Math.cos(a) * L * f, z + Math.sin(a) * L * f);
+                const w = Math.max(1, Math.round((1 - f) * 2.5));
+                for (let oy = -w; oy <= w; oy++) for (let ox = -w; ox <= w; ox++) {
+                    const ix = Math.round(px) + ox, iy = Math.round(py) + oy;
+                    if (ix < 0 || iy < 0 || ix >= DMG_RES || iy >= DMG_RES) continue;
+                    const j = (iy * DMG_RES + ix) * 4;
+                    d[j + 1] = Math.min(255, d[j + 1] + (1 - f) * 150);
+                    d[j] = Math.min(255, d[j] + (1 - f) * (1 - f) * 40);
+                }
+            }
+        }
+        this.dmgTex.needsUpdate = true;
     }
 
     worldToDmg(x, z) {

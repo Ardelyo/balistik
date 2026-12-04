@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { gnd, clamp, lerp } from '../game/config.js';
+import { gnd, clamp, lerp, smoothstep } from '../game/config.js';
 
 // Camera rig with four modes + desktop & touch input + physically timed shake.
 //  FREE   : walk/fly (WASD/QE or joystick), drag to look, wheel/pinch zoom
@@ -297,10 +297,18 @@ export class CameraRig {
             const f = m.vel.lengthSq() > 1 ? m.vel.clone().normalize() : m.dir.clone();
             const p = m.pos.clone().addScaledVector(m.dir, 4.1);
             cam.position.copy(p);
-            if (Math.abs(f.y) > 0.96) {
-                const h = new THREE.Vector3().subVectors(m.target, m.pos).setY(0);
-                cam.up.copy(h.lengthSq() > 1 ? h.normalize() : UP);
-            } else cam.up.copy(UP);
+            // in a near-vertical dive "up" is ill-defined: blend continuously toward the
+            // horizontal heading to the target instead of switching (no sudden roll flip),
+            // and let the camera roll slowly with the RV's spin-stabilised body
+            const hd = new THREE.Vector3().subVectors(m.target, m.pos).setY(0);
+            if (hd.lengthSq() < 1) hd.copy(S.upSm || UP).setY(0);
+            if (hd.lengthSq() < 1e-6) hd.set(0, 0, -1);
+            hd.normalize();
+            const w = smoothstep(0.75, 0.97, Math.abs(f.y));
+            const upW = new THREE.Vector3().copy(UP).multiplyScalar(1 - w).addScaledVector(hd, w).normalize();
+            if (!S.upSm) S.upSm = upW.clone();
+            S.upSm.lerp(upW, 1 - Math.exp(-dt * 5)).normalize();
+            cam.up.copy(S.upSm);
             cam.lookAt(p.clone().addScaledVector(f, 100));
             fp.kind = 'NOSE'; this.fovWant = 62;
             fp.heat = lerp(fp.heat, Math.min(1, (m.heat || 0) / 1.4), 1 - Math.exp(-dt * 3));
