@@ -1,184 +1,146 @@
 import * as THREE from 'three';
+import { CFG } from '../game/config.js';
 
-let ctx = null;
-let mainGain = null;
+// Positional Web Audio. Sound travels at CFG.SOUND_SPEED: distant impacts are
+// seen first and heard later, as in real footage.
+
+let ctx = null, master = null, comp = null;
 const buffers = {};
+const BASE = (import.meta.env.BASE_URL || '/') + 'assets/audio/';
+let listenerPos = new THREE.Vector3();
+let noiseBuf = null;
 
-async function loadBuffer(url) {
+async function load(name, file) {
     try {
-        const response = await fetch(url);
-        const arrayBuffer = await response.arrayBuffer();
-        return await ctx.decodeAudioData(arrayBuffer);
-    } catch (e) {
-        console.warn(`Failed to load sound: ${url}`, e);
-        return null;
-    }
+        const r = await fetch(BASE + file);
+        buffers[name] = await ctx.decodeAudioData(await r.arrayBuffer());
+    } catch (e) { console.warn('audio load failed', file, e); }
 }
 
-export async function initAudio() {
-    if (ctx) return;
-    try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        
-        ctx = new AudioContext();
-        mainGain = ctx.createGain();
-        mainGain.gain.value = 0.85; // Slightly higher main gain
-        mainGain.connect(ctx.destination);
-        
-        // Load provided sound files
-        buffers.launch = await loadBuffer('/49053354-launching-missile-313226.mp3');
-        buffers.explosion = await loadBuffer('/u_cps9x2omzt-missile-boom-481180.mp3');
-        buffers.fire = await loadBuffer('/freesound_community-missile-firing-fl-106655.mp3');
-    } catch (e) {
-        console.warn("Audio Context initialization failed:", e);
-    }
+export function initAudio() {
+    if (ctx) { ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    ctx = new AC();
+    comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 6;
+    master = ctx.createGain(); master.gain.value = 0.9;
+    master.connect(comp); comp.connect(ctx.destination);
+    // brown noise for engine roar / rumble
+    const len = ctx.sampleRate * 3;
+    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0); let last = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+    load('launch', 'launch.mp3'); load('explosion', 'explosion.mp3'); load('fire', 'firing.mp3');
+    ctx.resume();
 }
 
-function getPanner(x, y, z, isLaunch = false) {
-    if (!ctx) return null;
-    const panner = ctx.createPanner();
-    panner.panningModel = 'HRTF';
-    panner.distanceModel = 'exponential';
-    
-    // Launch sounds need more "presence" over distance
-    panner.refDistance = isLaunch ? 40 : 20; 
-    panner.maxDistance = 5000;
-    panner.rolloffFactor = isLaunch ? 1.0 : 1.2;
-    
-    if (panner.positionX && panner.positionX.value !== undefined) {
-        panner.positionX.value = x;
-        panner.positionY.value = y;
-        panner.positionZ.value = z;
-    } else if (panner.setPosition) {
-        panner.setPosition(x, y, z);
-    }
-    return panner;
+export function setMuted(m) { if (master) master.gain.value = m ? 0 : 0.9; }
+
+function panner(x, y, z, ref = 30) {
+    const p = ctx.createPanner();
+    p.panningModel = 'HRTF'; p.distanceModel = 'inverse';
+    p.refDistance = ref; p.maxDistance = 10000; p.rolloffFactor = 0.9;
+    if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
+    p.connect(master);
+    return p;
+}
+
+function delayFor(x, y, z) {
+    return Math.hypot(x - listenerPos.x, y - listenerPos.y, z - listenerPos.z) / CFG.SOUND_SPEED;
 }
 
 export function updateListener(camera) {
-    if (!ctx || !ctx.listener || !camera) return;
-    const l = ctx.listener;
-    const p = camera.position;
-    
-    if (l.positionX && l.positionX.value !== undefined) {
-        l.positionX.value = p.x;
-        l.positionY.value = p.y;
-        l.positionZ.value = p.z;
-    } else if (l.setPosition) {
-        l.setPosition(p.x, p.y, p.z);
-    }
-
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-
-    if (l.forwardX && l.forwardX.value !== undefined) {
-        l.forwardX.value = fwd.x;
-        l.forwardY.value = fwd.y;
-        l.forwardZ.value = fwd.z;
-        l.upX.value = up.x;
-        l.upY.value = up.y;
-        l.upZ.value = up.z;
-    } else if (l.setOrientation) {
-        l.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
-    }
+    if (!ctx) return;
+    const l = ctx.listener, p = camera.position;
+    listenerPos.copy(p);
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), u = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    if (l.positionX) {
+        const t = ctx.currentTime;
+        l.positionX.setTargetAtTime(p.x, t, 0.02); l.positionY.setTargetAtTime(p.y, t, 0.02); l.positionZ.setTargetAtTime(p.z, t, 0.02);
+        l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z; l.upX.value = u.x; l.upY.value = u.y; l.upZ.value = u.z;
+    } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
 }
 
-export function playExplosion(x, y, z, scale = 1.0) {
-    if (!ctx || ctx.state === 'suspended') return;
-    const panner = getPanner(x, y, z);
-    if (!panner) return;
-    panner.connect(mainGain);
-
+export function playExplosion(x, y, z, scale = 1) {
+    if (!ctx) return;
+    const delay = delayFor(x, y, z);
+    const t0 = ctx.currentTime + delay;
+    const dist = delay * CFG.SOUND_SPEED;
+    const p = panner(x, y, z, 60 * scale);
+    // air absorbs high frequencies with distance
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(500, 16000 / (1 + dist / 250)); lp.connect(p);
     if (buffers.explosion) {
-        const source = ctx.createBufferSource();
-        source.buffer = buffers.explosion;
-        const g = ctx.createGain();
-        g.gain.value = 0.8 * scale;
-        source.connect(g);
-        g.connect(panner);
-        source.start(0);
+        const s = ctx.createBufferSource(); s.buffer = buffers.explosion; s.playbackRate.value = 0.85 + Math.random() * 0.2 - (scale > 1.5 ? 0.15 : 0);
+        const g = ctx.createGain(); g.gain.value = Math.min(1.6, 0.9 * scale);
+        s.connect(g); g.connect(lp); s.start(t0);
     }
-
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(120 * scale, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(10, ctx.currentTime + 0.4 * scale);
-    g.gain.setValueAtTime(0.5, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.6 * scale);
-    osc.connect(g);
-    g.connect(panner);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.6 * scale);
+    // sub-bass thump + long rumble
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(70, t0); o.frequency.exponentialRampToValueAtTime(22, t0 + 0.9);
+    og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(0.9 * Math.min(1.5, scale), t0 + 0.02); og.gain.exponentialRampToValueAtTime(0.001, t0 + 1.4);
+    o.connect(og); og.connect(lp); o.start(t0); o.stop(t0 + 1.5);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+    const nf = ctx.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 180;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.0001, t0); ng.gain.exponentialRampToValueAtTime(0.7 * scale, t0 + 0.05); ng.gain.exponentialRampToValueAtTime(0.001, t0 + 4 + scale * 2);
+    n.connect(nf); nf.connect(ng); ng.connect(lp); n.start(t0); n.stop(t0 + 6.5 + scale * 2);
+    return delay;
 }
 
-export function playLaunch(x, y, z) {
-    if (!ctx || ctx.state === 'suspended') return;
-    const panner = getPanner(x, y, z, true);
-    if (!panner) return;
-    panner.connect(mainGain);
-
-    if (buffers.launch) {
-        const source = ctx.createBufferSource();
-        source.buffer = buffers.launch;
-        const g = ctx.createGain();
-        // Doubled gain for the launch sample to make it loud
-        g.gain.value = 1.2; 
-        source.connect(g);
-        g.connect(panner);
-        source.start(0);
-    }
-
-    // High-frequency "hiss" layer for power
-    const bufSize = ctx.sampleRate * 0.5;
-    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
-    const noise = ctx.createBufferSource();
-    const noiseGain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 1200;
-    noise.buffer = buf;
-    noiseGain.gain.setValueAtTime(0.4, ctx.currentTime);
-    noiseGain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
-    noise.connect(filter);
-    filter.connect(noiseGain);
-    noiseGain.connect(panner);
-    noise.start();
+// Continuous rocket-motor roar that follows the missile
+export function startEngine(x, y, z) {
+    if (!ctx) return null;
+    const p = panner(x, y, z, 45);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; n.playbackRate.value = 0.9 + Math.random() * 0.2;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+    const g = ctx.createGain(); g.gain.value = 0.0001;
+    const crackle = ctx.createBufferSource(); crackle.buffer = noiseBuf; crackle.loop = true; crackle.playbackRate.value = 3.1;
+    const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 2400; hp.Q.value = 0.6;
+    const cg = ctx.createGain(); cg.gain.value = 0.25;
+    n.connect(lp); lp.connect(g); crackle.connect(hp); hp.connect(cg); cg.connect(g); g.connect(p);
+    const t0 = ctx.currentTime + delayFor(x, y, z);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(1.4, t0 + 0.4);
+    n.start(t0); crackle.start(t0);
+    if (buffers.launch) { const s = ctx.createBufferSource(); s.buffer = buffers.launch; const sg = ctx.createGain(); sg.gain.value = 1.3; s.connect(sg); sg.connect(p); s.start(t0); }
+    if (buffers.fire) { const s = ctx.createBufferSource(); s.buffer = buffers.fire; const sg = ctx.createGain(); sg.gain.value = 0.9; s.connect(sg); sg.connect(p); s.start(t0 + 0.1); }
+    return {
+        update(pos) {
+            const t = ctx.currentTime;
+            if (p.positionX) { p.positionX.setTargetAtTime(pos.x, t, 0.05); p.positionY.setTargetAtTime(pos.y, t, 0.05); p.positionZ.setTargetAtTime(pos.z, t, 0.05); }
+            else p.setPosition(pos.x, pos.y, pos.z);
+        },
+        stop() {
+            const t = ctx.currentTime + delayFor(p.positionX ? p.positionX.value : x, p.positionY ? p.positionY.value : y, p.positionZ ? p.positionZ.value : z);
+            g.gain.setTargetAtTime(0.0001, t, 0.35);
+            n.stop(t + 2.5); crackle.stop(t + 2.5);
+        },
+    };
 }
 
 export function playSeparation(x, y, z) {
-    if (!ctx || ctx.state === 'suspended') return;
-    const panner = getPanner(x, y, z);
-    if (!panner) return;
-    panner.connect(mainGain);
-    
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(800, ctx.currentTime);
-    g.gain.setValueAtTime(0.1, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-    osc.connect(g);
-    g.connect(panner);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.1);
+    if (!ctx) return;
+    const t0 = ctx.currentTime + delayFor(x, y, z);
+    const p = panner(x, y, z, 40);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1400;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.6, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35);
+    n.connect(f); f.connect(g); g.connect(p); n.start(t0); n.stop(t0 + 0.4);
 }
 
-export function playUIClick() {
-    if (!ctx || ctx.state === 'suspended') return;
-    try {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(1200, ctx.currentTime);
-        g.gain.setValueAtTime(0.05, ctx.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.05);
-        osc.connect(g);
-        g.connect(mainGain);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.05);
-    } catch (e) {}
+export function playUIClick(freq = 1400) {
+    if (!ctx) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.06, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
+    o.connect(g); g.connect(master); o.start(); o.stop(ctx.currentTime + 0.07);
+}
+
+export function playHydraulic(x, y, z, dur) {
+    if (!ctx) return;
+    const t0 = ctx.currentTime + delayFor(x, y, z);
+    const p = panner(x, y, z, 12);
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; n.playbackRate.value = 1.6;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 320; f.Q.value = 3;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.35, t0 + 0.3); g.gain.setValueAtTime(0.35, t0 + dur - 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    n.connect(f); f.connect(g); g.connect(p); n.start(t0); n.stop(t0 + dur + 0.1);
 }

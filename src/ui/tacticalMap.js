@@ -1,120 +1,126 @@
-import * as THREE from 'three';
-import { CFG, gnd, lerp } from '../game/config.js';
+import { CFG, baseHeight, lerp } from '../game/config.js';
 
-const MAP_SZ = CFG.MAP_SZ;
-const HALF_WORLD = CFG.MAP_WORLD / 2;
+// Tactical map: hill-shaded relief, compounds, battery, live tracks, impacts.
+const HALF = CFG.MAP_WORLD / 2;
 
-export function buildMapBg() {
-    const c = document.createElement('canvas'); c.width = c.height = MAP_SZ;
-    const ctx = c.getContext('2d');
-    const img = ctx.createImageData(MAP_SZ, MAP_SZ);
-    const step = MAP_SZ;
-    for (let py = 0; py < step; py++) {
-        for (let px = 0; px < step; px++) {
-            const wx = (px / step - 0.5) * CFG.MAP_WORLD;
-            const wz = (py / step - 0.5) * CFG.MAP_WORLD;
-            const h = gnd(wx, wz);
-            const hn = Math.max(0, Math.min(1, (h + 35) / 65));
-            let r, g, b;
-            if (hn < 0.3) { const t = hn / 0.3; r = lerp(28, 95, t); g = lerp(22, 72, t); b = lerp(14, 42, t); }
-            else if (hn < 0.65) { const t = (hn - 0.3) / 0.35; r = lerp(95, 178, t); g = lerp(72, 140, t); b = lerp(42, 72, t); }
-            else { const t = (hn - 0.65) / 0.35; r = lerp(178, 135, t); g = lerp(140, 108, t); b = lerp(72, 80, t); }
-            const cont = Math.abs(Math.sin(h * 0.75)) < 0.055 ? 0.72 : 1.0;
-            const i = (py * MAP_SZ + px) * 4;
-            img.data[i] = r * cont; img.data[i + 1] = g * cont; img.data[i + 2] = b * cont; img.data[i + 3] = 255;
+export class TacticalMap {
+    constructor(canvas, onPick) {
+        this.c = canvas; this.g = canvas.getContext('2d');
+        this.onPick = onPick;
+        this.bg = this._relief(320);
+        this.sweep = 0;
+        this.tracks = new Map();
+        canvas.addEventListener('click', (e) => {
+            const r = canvas.getBoundingClientRect();
+            const u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+            this.onPick((u - 0.5) * CFG.MAP_WORLD, (v - 0.5) * CFG.MAP_WORLD);
+        });
+    }
+
+    _relief(N) {
+        const c = document.createElement('canvas'); c.width = c.height = N;
+        const g = c.getContext('2d'); const img = g.createImageData(N, N);
+        const h = (px, py) => baseHeight((px / N - 0.5) * CFG.MAP_WORLD, (py / N - 0.5) * CFG.MAP_WORLD);
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+            const z = h(x, y);
+            const dx = h(x + 1, y) - h(x - 1, y), dy = h(x, y + 1) - h(x, y - 1);
+            const shade = Math.max(0, Math.min(1, 0.62 - (dx * 0.6 + dy * 0.45) * 0.09));
+            const t = Math.max(0, Math.min(1, (z + 45) / 90));
+            let r = lerp(52, 128, t), gg = lerp(44, 106, t), b = lerp(30, 70, t);
+            const contour = Math.abs(((z + 200) % 8) - 4) < 0.35 ? 0.78 : 1;
+            const i = (y * N + x) * 4;
+            img.data[i] = r * shade * 1.5 * contour; img.data[i + 1] = gg * shade * 1.5 * contour; img.data[i + 2] = b * shade * 1.5 * contour; img.data[i + 3] = 255;
         }
-    }
-    ctx.putImageData(img, 0, 0);
-    ctx.strokeStyle = 'rgba(255,160,40,0.07)'; ctx.lineWidth = 0.5;
-    for (let i = 0; i <= 10; i++) {
-        const v = (i / 10) * MAP_SZ;
-        ctx.beginPath(); ctx.moveTo(v, 0); ctx.lineTo(v, MAP_SZ); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(0, v); ctx.lineTo(MAP_SZ, v); ctx.stroke();
-    }
-    return c;
-}
-
-let sweepAngle = 0;
-
-function w2m(wx, wz) { return { mx: (wx / HALF_WORLD * 0.5 + 0.5) * MAP_SZ, my: (wz / HALF_WORLD * 0.5 + 0.5) * MAP_SZ }; }
-
-export function drawMap(ctx, bg, explosions, missiles, launcher, camera, targetWorld, yaw) {
-    sweepAngle = (sweepAngle + 0.02) % (Math.PI * 2);
-    ctx.drawImage(bg, 0, 0);
-
-    // Grid / Radar Circles
-    ctx.strokeStyle = 'rgba(255,160,40,0.1)';
-    ctx.lineWidth = 0.5;
-    [1000, 2000, 3000].forEach(range => {
-        const r = (range / CFG.MAP_WORLD) * MAP_SZ;
-        ctx.beginPath(); ctx.arc(MAP_SZ / 2, MAP_SZ / 2, r, 0, Math.PI * 2); ctx.stroke();
-    });
-
-    // Radar Sweep
-    const grd = ctx.createConicGradient(sweepAngle, MAP_SZ / 2, MAP_SZ / 2);
-    grd.addColorStop(0, 'rgba(255,160,40,0.2)');
-    grd.addColorStop(0.1, 'rgba(255,160,40,0)');
-    ctx.fillStyle = grd;
-    ctx.beginPath(); ctx.arc(MAP_SZ / 2, MAP_SZ / 2, MAP_SZ * 0.8, 0, Math.PI * 2); ctx.fill();
-
-    for (let i = explosions.length - 1; i >= 0; i--) {
-        const e = explosions[i];
-        e.life -= 0.016;
-        if (e.life <= 0) { explosions.splice(i, 1); continue; }
-        const t = e.life / 2.5;
-        const { mx, my } = w2m(e.wx, e.wz);
-        const g = ctx.createRadialGradient(mx, my, 0, mx, my, 10 * (1 - t) + 2);
-        g.addColorStop(0, `rgba(255,120,30,${Math.min(1, t * 3) * 0.9})`);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g; ctx.beginPath();
-        ctx.arc(mx, my, 10 * (1 - t) + 4, 0, Math.PI * 2); ctx.fill();
+        g.putImageData(img, 0, 0);
+        return c;
     }
 
-    ctx.fillStyle = 'rgba(255,160,40,0.75)';
-    for (const m of missiles) {
-        if (!m.alive) continue;
-        const { mx, my } = w2m(m.mesh.position.x, m.mesh.position.z);
-        ctx.beginPath(); ctx.arc(mx, my, 1.8, 0, Math.PI * 2); ctx.fill();
+    resize() {
+        const r = this.c.getBoundingClientRect();
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const w = Math.max(1, Math.round(r.width * dpr));
+        if (this.c.width !== w) { this.c.width = w; this.c.height = w; }
     }
 
-    if (targetWorld) {
-        const { mx, my } = w2m(targetWorld.x, targetWorld.z);
-        ctx.strokeStyle = '#ff3311'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(mx, my, 6, 0, Math.PI * 2); ctx.stroke();
-        ctx.setLineDash([2, 2]);
-        ctx.beginPath(); ctx.moveTo(mx - 12, my); ctx.lineTo(mx + 12, my); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(mx, my - 12); ctx.lineTo(mx, my + 12); ctx.stroke();
-        ctx.setLineDash([]);
-    }
+    w2m(x, z) { const S = this.c.width; return [(x / HALF * 0.5 + 0.5) * S, (z / HALF * 0.5 + 0.5) * S]; }
 
-    if (launcher) {
-        const { mx, my } = w2m(launcher.worldPos.x, launcher.worldPos.z);
-        ctx.save();
-        ctx.translate(mx, my);
-        // Assuming launcher is static or we want to show its general orientation
-        // For now, let's just make the LNC label more readable and add a small orientation notch
-        ctx.strokeStyle = '#ffaa28'; ctx.lineWidth = 1.5;
-        ctx.strokeRect(-4, -4, 8, 8);
-        ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(0, -4); ctx.stroke();
-        ctx.fillStyle = '#ffaa28'; ctx.font = 'bold 7px monospace';
-        ctx.fillText('PLN', 6, 3);
-        ctx.restore();
+    draw(dt, state) {
+        this.resize();
+        const g = this.g, S = this.c.width, k = S / 240;
+        g.drawImage(this.bg, 0, 0, S, S);
+        g.fillStyle = 'rgba(8,10,8,0.28)'; g.fillRect(0, 0, S, S);
+        // grid
+        g.strokeStyle = 'rgba(255,176,64,0.08)'; g.lineWidth = 1;
+        for (let i = 1; i < 10; i++) { const v = i / 10 * S; g.beginPath(); g.moveTo(v, 0); g.lineTo(v, S); g.moveTo(0, v); g.lineTo(S, v); g.stroke(); }
+        // range rings from battery
+        const [bx, by] = this.w2m(state.battery.x, state.battery.z);
+        g.strokeStyle = 'rgba(255,176,64,0.22)'; g.setLineDash([3 * k, 4 * k]);
+        g.font = `${7 * k}px ui-monospace, monospace`; g.fillStyle = 'rgba(255,176,64,0.5)';
+        for (const R of [500, 1000, 1500]) {
+            const r = R / CFG.MAP_WORLD * S;
+            g.beginPath(); g.arc(bx, by, r, 0, Math.PI * 2); g.stroke();
+            g.fillText(`${(R * CFG.DISPLAY_SCALE / 1000).toFixed(0)}km`, bx + r * 0.71 + 2, by - r * 0.71);
+        }
+        g.setLineDash([]);
+        // radar sweep
+        this.sweep = (this.sweep + dt * 1.4) % (Math.PI * 2);
+        if (g.createConicGradient) {
+            const cg = g.createConicGradient(this.sweep, bx, by);
+            cg.addColorStop(0, 'rgba(255,176,64,0.16)'); cg.addColorStop(0.08, 'rgba(255,176,64,0)'); cg.addColorStop(1, 'rgba(255,176,64,0)');
+            g.fillStyle = cg; g.beginPath(); g.arc(bx, by, S * 0.75, 0, Math.PI * 2); g.fill();
+        }
+        // structures
+        for (const comp of state.compounds) {
+            const [cx, cy] = this.w2m(comp.x, comp.z);
+            g.fillStyle = 'rgba(255,220,170,0.55)'; g.font = `${6.5 * k}px ui-monospace, monospace`;
+            g.fillText(comp.name, cx + 9 * k, cy - 7 * k);
+            for (const s of comp.structures) {
+                const [x, y] = this.w2m(s.center.x, s.center.z);
+                const w = Math.max(2 * k, s.size.x / CFG.MAP_WORLD * S), h = Math.max(2 * k, s.size.z / CFG.MAP_WORLD * S);
+                g.fillStyle = s.alive ? (s.damaged ? 'rgba(255,170,60,0.9)' : 'rgba(220,225,215,0.85)') : 'rgba(255,50,30,0.85)';
+                if (s.alive) g.fillRect(x - w / 2, y - h / 2, w, h);
+                else { g.strokeStyle = g.fillStyle; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(x - 2 * k, y - 2 * k); g.lineTo(x + 2 * k, y + 2 * k); g.moveTo(x + 2 * k, y - 2 * k); g.lineTo(x - 2 * k, y + 2 * k); g.stroke(); }
+            }
+        }
+        // missile tracks
+        const live = new Set();
+        for (const m of state.missiles) {
+            live.add(m.id);
+            let tr = this.tracks.get(m.id); if (!tr) { tr = []; this.tracks.set(m.id, tr); }
+            const [x, y] = this.w2m(m.pos.x, m.pos.z);
+            if (!tr.length || Math.hypot(tr[tr.length - 1][0] - x, tr[tr.length - 1][1] - y) > 1.5) tr.push([x, y]);
+            g.strokeStyle = 'rgba(255,200,120,0.55)'; g.lineWidth = 1 * k; g.beginPath();
+            tr.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py)); g.stroke();
+            g.fillStyle = m.phase === 'BOOST' ? '#ffd27a' : (m.heat > 0.2 ? '#ff6a30' : '#ffffff');
+            g.beginPath(); g.arc(x, y, 2.2 * k, 0, Math.PI * 2); g.fill();
+        }
+        for (const id of this.tracks.keys()) if (!live.has(id)) this.tracks.delete(id);
+        // impacts
+        for (const e of state.impacts) {
+            const [x, y] = this.w2m(e.x, e.z), u = 1 - e.life / 4;
+            g.strokeStyle = `rgba(255,90,40,${1 - u})`; g.lineWidth = 1.5 * k;
+            g.beginPath(); g.arc(x, y, (4 + u * 16) * k * Math.sqrt(e.S), 0, Math.PI * 2); g.stroke();
+        }
+        // target reticle
+        if (state.target) {
+            const [x, y] = this.w2m(state.target.x, state.target.z);
+            g.strokeStyle = '#ff3b1f'; g.lineWidth = 1.4 * k;
+            g.beginPath(); g.arc(x, y, 7 * k, 0, Math.PI * 2); g.stroke();
+            g.beginPath(); g.moveTo(x - 13 * k, y); g.lineTo(x - 4 * k, y); g.moveTo(x + 4 * k, y); g.lineTo(x + 13 * k, y);
+            g.moveTo(x, y - 13 * k); g.lineTo(x, y - 4 * k); g.moveTo(x, y + 4 * k); g.lineTo(x, y + 13 * k); g.stroke();
+            g.setLineDash([2 * k, 3 * k]); g.strokeStyle = 'rgba(255,59,31,0.5)';
+            g.beginPath(); g.moveTo(bx, by); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
+        }
+        // battery
+        for (const tel of state.tels) {
+            const [x, y] = this.w2m(tel.x, tel.z);
+            g.fillStyle = '#ffb040'; g.fillRect(x - 2.5 * k, y - 2.5 * k, 5 * k, 5 * k);
+        }
+        // camera wedge
+        const [px, py] = this.w2m(state.cam.x, state.cam.z);
+        g.save(); g.translate(px, py); g.rotate(-state.camYaw);
+        g.fillStyle = 'rgba(110,255,150,0.16)'; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 26 * k, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45); g.closePath(); g.fill();
+        g.strokeStyle = '#6dff96'; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(0, -6 * k); g.lineTo(4 * k, 4 * k); g.lineTo(0, 2 * k); g.lineTo(-4 * k, 4 * k); g.closePath(); g.stroke();
+        g.restore();
     }
-
-    const { mx: px, my: py } = w2m(camera.position.x, camera.position.z);
-    ctx.save();
-    ctx.translate(px, py);
-    // Correcting the yaw for the map. 
-    // In Three.js, Y is up, X/Z is the plane. Map is X/Y.
-    // Z in world = Y on map.
-    ctx.rotate(-yaw); 
-    ctx.strokeStyle = '#50ff78'; ctx.lineWidth = 1.8;
-    ctx.beginPath(); 
-    ctx.moveTo(0, -8); // Tip
-    ctx.lineTo(5, 5);  // Bottom right
-    ctx.lineTo(0, 2);  // Notch
-    ctx.lineTo(-5, 5); // Bottom left
-    ctx.closePath(); 
-    ctx.stroke();
-    ctx.restore();
 }
