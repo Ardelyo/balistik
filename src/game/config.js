@@ -1,34 +1,80 @@
+// Global constants and terrain height field.
+// World units are metres for objects. Distances are compressed: the map is
+// 3 km across, and the HUD multiplies by DISPLAY_SCALE so telemetry reads like
+// an MRBM flight.
+
 export const CFG = {
-    MAX_PART: 9000,
-    MAX_MISS: 80,
-    TERRAIN_SZ: 2500,
-    TERRAIN_SEG: 80,
-    DAY_DUR: 500,
-    GRAVITY: 13.5,
-    PIXEL_RATIO: Math.min(window.devicePixelRatio || 1, 1.5),
-    SHADOW_SZ: 1024,
-    POOL_LIGHTS: 7,
-    MAP_SZ: 240,
-    MAP_WORLD: 2500,
-    WIND: { x: 4.5, z: -2.1, variance: 0.8, jetStreamAlt: 600, jetStreamScale: 3.5 }, 
-    DRAG_COEFF: 0.0012, 
-    INACCURACY: 0.025, 
-    ATMOS_SCALE_HEIGHT: 550, 
-    SEA_LEVEL_DENSITY: 1.0,
-    REENTRY_VEL: 180, 
-    PERFORMANCE_MODE: false, // Toggle for lower quality, higher FPS
+    TERRAIN_SZ: 3200,
+    MAP_WORLD: 3000,
+    GRAVITY: 9.81,
+    SOUND_SPEED: 343,            // m/s, used for audio delay and shock arrival
+    ATMOS_SCALE_HEIGHT: 420,     // compressed scale height (exp. atmosphere)
+    WIND: { x: 3.2, z: -1.6, shearAlt: 260, shearScale: 4.0, veer: 1.1 },
+    DISPLAY_SCALE: 40,           // HUD: 1 world metre = 40 m displayed
+    MAX_SALVO: 9,
+    BATTERY_SPACING: 34,
 };
 
-export function noise(x, z) {
-    return Math.sin(x * 0.007) * Math.cos(z * 0.0058) * 13
-        + Math.sin(x * 0.018 + 1.3) * Math.cos(z * 0.016) * 5.5
-        + Math.sin(x * 0.044) * Math.cos(z * 0.038) * 2.0
-        + Math.sin(x * 0.0008) * Math.cos(z * 0.001) * 30;
+// Wind as a function of altitude. Speed grows with height and the direction
+// veers (rotates), which twists persistent smoke trails into corkscrews.
+export function windAt(y, t, out) {
+    const h = Math.max(0, y);
+    const k = 1 + (h / CFG.WIND.shearAlt) * CFG.WIND.shearScale / (1 + h / 1500);
+    const veer = (h / 900) * CFG.WIND.veer + Math.sin(h * 0.011 + t * 0.05) * 0.35;
+    const c = Math.cos(veer), s = Math.sin(veer);
+    const gust = 1 + Math.sin(t * 0.37 + h * 0.02) * 0.15;
+    out.x = (CFG.WIND.x * c - CFG.WIND.z * s) * k * gust;
+    out.y = 0;
+    out.z = (CFG.WIND.x * s + CFG.WIND.z * c) * k * gust;
+    return out;
+}
+
+export function airDensity(y) {
+    return Math.exp(-Math.max(0, y) / CFG.ATMOS_SCALE_HEIGHT);
+}
+
+// ---------------------------------------------------------------------------
+// Terrain height: smooth base field + dynamic craters
+// ---------------------------------------------------------------------------
+function baseNoise(x, z) {
+    return Math.sin(x * 0.0021 + 0.4) * Math.cos(z * 0.0017) * 34
+        + Math.sin(x * 0.007) * Math.cos(z * 0.0058) * 11
+        + Math.sin(x * 0.018 + 1.3) * Math.cos(z * 0.016) * 4.0
+        + Math.sin(x * 0.044 + z * 0.01) * Math.cos(z * 0.038) * 1.4
+        + Math.sin((x + z) * 0.09) * 0.35;
+}
+
+// Flat pad around the launch battery
+const PAD = { x: 0, z: 40, r: 120 };
+export function baseHeight(x, z) {
+    const dx = x - PAD.x, dz = z - PAD.z;
+    const flat = 1 - Math.exp(-(dx * dx + dz * dz) / (PAD.r * PAD.r));
+    return baseNoise(x, z) * flat;
+}
+
+export const craters = []; // {x,z,r,depth}
+
+export function craterOffset(x, z) {
+    let o = 0;
+    for (let i = 0; i < craters.length; i++) {
+        const c = craters[i];
+        const dx = x - c.x, dz = z - c.z;
+        const d2 = dx * dx + dz * dz, R = c.r * 1.9;
+        if (d2 > R * R) continue;
+        const d = Math.sqrt(d2) / c.r;
+        // bowl + raised rim (ejecta lip), smooth to zero at 1.9r
+        const bowl = d < 1 ? -(1 - d * d) * c.depth : 0;
+        const rim = Math.exp(-((d - 1.05) ** 2) / 0.09) * c.depth * 0.32;
+        o += bowl + rim * (d < 1.9 ? 1 - (d / 1.9) ** 4 : 0);
+    }
+    return o;
 }
 
 export function gnd(x, z) {
-    const flat = 1 - Math.exp(-(x * x + z * z) / (88 * 88));
-    return noise(x, z) * flat;
+    return baseHeight(x, z) + (craters.length ? craterOffset(x, z) : 0);
 }
 
 export function lerp(a, b, t) { return a + (b - a) * t; }
+export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+export function smoothstep(a, b, v) { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+export function rand(a = 0, b = 1) { return a + Math.random() * (b - a); }

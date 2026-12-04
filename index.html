@@ -2,49 +2,93 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#07080a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
     <title>KOMANDO BALISTIK</title>
     <link rel="stylesheet" href="/src/styles/main.css">
 </head>
 <body>
+    <canvas id="scene"></canvas>
+
+    <!-- BOOT / LOADING -->
     <div id="boot">
-        <div>
+        <div class="boot-inner">
+            <div class="boot-mark">
+                <svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
+                    <circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".5"/>
+                    <circle cx="32" cy="32" r="18" fill="none" stroke="currentColor" stroke-width="1" opacity=".35"/>
+                    <path d="M32 6v12M32 46v12M6 32h12M46 32h12" stroke="currentColor" stroke-width="1.4"/>
+                    <path d="M32 18 L36 34 L32 31 L28 34 Z" fill="currentColor"/>
+                </svg>
+            </div>
             <h1>KOMANDO BALISTIK</h1>
-            <div class="bline"></div>
-            <p>WASD · GERAK &nbsp;|&nbsp; TETIKUS · LIHAT<br>
-               PETA · ATUR TARGET &amp; TEMBAK<br>
-               T · PERCEPAT WAKTU &nbsp;|&nbsp; GULIR · PERBESAR<br>
-               KLIK PETA → ATUR TARGET → TEMBAK</p>
-            <button id="boot-btn">MULAI</button>
+            <p class="sub">SIMULATOR SISTEM RUDAL BALISTIK TAKTIS</p>
+            <div class="progress"><div id="boot-bar"></div></div>
+            <p id="boot-status" class="status">MEMUAT ASET…</p>
+            <button id="boot-btn" disabled>MULAI</button>
+            <div class="hints desk">
+                <span><b>SERET</b> LIHAT</span><span><b>WASD</b> GERAK</span><span><b>Q/E</b> NAIK/TURUN</span>
+                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span>
+            </div>
+            <div class="hints touch">
+                <span><b>SERET</b> LIHAT</span><span><b>CUBIT</b> ZOOM</span><span><b>JOYSTICK</b> GERAK (KAMERA BEBAS)</span>
+            </div>
+            <p class="credit">Peta bintang: Solar System Scope (CC BY 4.0) · Tekstur medan: Poly Haven (CC0)</p>
         </div>
     </div>
 
     <div id="flash"></div>
-    <div id="vig"></div>
-    <div id="xh"></div>
 
-    <div id="hud">
-        <div id="htl">SISTEM SIAP<br><span id="timeLbl">—</span></div>
-        <div id="htr">PENERBANGAN&nbsp;<span id="flightLbl">0</span><br>TOTAL TEMBAKAN&nbsp;<span id="firedLbl">0</span></div>
-        <div id="hbl">WASD GERAK · GULIR ZOOM · T WAKTU<br>KLIK PETA → ATUR TARGET → TEMBAK</div>
-    </div>
-
-    <div id="map-panel">
-        <div id="map-header">
-            <span id="map-title">TAMPILAN TAKTIS</span>
-            <button id="btn-toggle-map">_</button>
+    <!-- HUD -->
+    <div id="hud" hidden>
+        <div id="hud-tl" class="panel">
+            <div class="brand">KOMANDO BALISTIK</div>
+            <div class="row"><span class="k">WAKTU</span><span id="timeLbl">--:--</span></div>
+            <div id="battery"></div>
+            <div class="row"><span class="k">SASARAN HANCUR</span><span id="killLbl">0/0</span></div>
         </div>
-        <div id="map-body">
-            <div id="map-wrap">
-                <canvas id="map-canvas" width="240" height="240"></canvas>
-                <div id="map-scale">0&nbsp;&nbsp;━━━━&nbsp;&nbsp;500m</div>
+
+        <div id="hud-tr">
+            <button class="chip" id="btn-cam" title="Mode kamera (C)">KAM · <b id="camLbl">TEL</b></button>
+            <button class="chip" id="btn-time" title="Waktu (T)">WAKTU · <b id="todLbl">MALAM</b></button>
+            <button class="chip" id="btn-q" title="Kualitas grafis">GFX · <b id="qLbl">-</b></button>
+            <button class="chip icon" id="btn-snd" title="Suara">♪</button>
+        </div>
+
+        <div id="telemetry" class="panel" hidden>
+            <div class="tele-head"><span id="tPhase">BOOST</span><span id="tId">#1</span></div>
+            <div class="tele-grid">
+                <div><span class="k">KETINGGIAN</span><b id="tAlt">0</b><i>km</i></div>
+                <div><span class="k">KECEPATAN</span><b id="tSpd">0</b><i>Mach</i></div>
+                <div><span class="k">JARAK SASARAN</span><b id="tRng">0</b><i>km</i></div>
+                <div><span class="k">WAKTU TERBANG</span><b id="tTof">0</b><i>s</i></div>
             </div>
-            <div id="map-controls">
-                <label>RUDAL</label>
-                <button class="map-btn" id="btn-minus">−</button>
-                <span id="count-display">06</span>
-                <button class="map-btn" id="btn-plus">+</button>
-                <button id="btn-fire" class="ready">TEMBAK</button>
+            <div class="tele-bar"><div id="tHeat"></div></div>
+            <div class="k small">PEMANASAN RE-ENTRY</div>
+        </div>
+
+        <div id="toast"></div>
+        <div id="joy"><div id="joy-knob"></div></div>
+
+        <div id="map-panel" class="panel">
+            <div id="map-header">
+                <span>PETA TAKTIS</span>
+                <button id="btn-map" class="icon-btn" aria-label="Perbesar peta">⤢</button>
+            </div>
+            <div id="map-wrap">
+                <canvas id="map-canvas"></canvas>
+                <div id="map-hint">KETUK PETA UNTUK MEMILIH SASARAN</div>
+            </div>
+            <div id="tgt-info"><span class="k">SASARAN</span><span id="tgtLbl">BELUM DIPILIH</span></div>
+            <div id="fire-row">
+                <div class="stepper">
+                    <button class="step" id="btn-minus" aria-label="Kurangi">−</button>
+                    <div class="count"><span id="countLbl">3</span><span class="k">RUDAL</span></div>
+                    <button class="step" id="btn-plus" aria-label="Tambah">+</button>
+                </div>
+                <button id="btn-fire" disabled>TEMBAK</button>
             </div>
         </div>
     </div>

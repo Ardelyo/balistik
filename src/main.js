@@ -1,192 +1,329 @@
 import * as THREE from 'three';
-import { CFG, gnd } from './game/config.js';
-import { initParticles, updateParticles, spawn } from './game/particleSystem.js';
-import { initLightPool, updateLights, grabLight } from './engine/lightPool.js';
-import { buildSky, createSkyMaterial } from './engine/sky.js';
-import { buildTerrain, buildEnv } from './engine/terrain.js';
-import { buildLauncher, updateLauncher, fireSalvo } from './game/launcher.js';
-import { updateMissiles } from './game/missileSystem.js';
-import { buildMapBg, drawMap } from './ui/tacticalMap.js';
-import { initAudio, updateListener, playExplosion, playUIClick } from './engine/audio.js';
+import { CFG, gnd, clamp, lerp, rand } from './game/config.js';
+import { Q, isTouch, AdaptiveResolution, setQuality, QUALITY_NAMES } from './engine/quality.js';
+import { loadAssets, TEX } from './engine/assets.js';
+import { SkySystem } from './engine/sky.js';
+import { Terrain } from './engine/terrain.js';
+import { Post } from './engine/post.js';
+import { LightPool } from './engine/lightPool.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted } from './engine/audio.js';
+import { initParticles, updateParticles, FX } from './game/particles.js';
+import { MissileManager } from './game/missile.js';
+import { Battery, scatterTargets } from './game/launcher.js';
+import { Debris } from './game/debris.js';
+import { Targets } from './game/targets.js';
+import { Explosions } from './game/explosions.js';
+import { CameraRig } from './ui/controls.js';
+import { TacticalMap } from './ui/tacticalMap.js';
 
-let renderer, scene, camera, clock;
-let skyMat, sunLight, ambLight, terrainMat;
-let skyMesh, launcherObj;
-let timeOfDay = 0.28;
-let yaw = Math.PI + 0.3, pitch = 0.10;
-let isLocked = false, fov = 65, dayness = 0.7;
-let targetWorld = null, missileCount = 6, totalFired = 0;
-const missiles = [], mapExplosions = [];
-const keys = {};
+const $ = (id) => document.getElementById(id);
 
-let mc, mapCtx, mapBg;
+// ---------------------------------------------------------------- renderer
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.dprMax));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = Q.shadows;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
-function doFlash(v) {
-    const f = document.getElementById('flash');
-    if (!f) return;
-    f.style.transition = 'opacity 0.04s'; f.style.opacity = v;
-    setTimeout(() => { f.style.transition = 'opacity 0.4s'; f.style.opacity = 0; }, 60);
-}
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 14000);
+camera.position.set(-30, 8, 70);
 
-function explode(x, y, z, scale = 1.0) {
-    const S = scale;
-    for (let i = 0; i < 100; i++) { const a = (i / 100) * Math.PI * 2; spawn(x + Math.cos(a) * 0.3, y, z + Math.sin(a) * 0.3, Math.cos(a) * 100 * S, 1.5 + Math.random() * 2, Math.sin(a) * 100 * S, 1, 0.88, 0.55, (2.5 + Math.random() * 3.5) * S, 0.35, 4); }
-    for (let i = 0; i < 280 * S; i++) { const d = { x: Math.random() - 0.5, y: Math.random(), z: Math.random() - 0.5 }; const sp = 45 + Math.random() * 85 * S; spawn(x, y, z, d.x * sp, d.y * sp * 0.9, d.z * sp, 1, 0.85, 0.7, (0.8 + Math.random() * 1.8) * S, 0.2 + Math.random() * 0.35, 2); }
-    for (let i = 0; i < 500 * S; i++) { const d = { x: Math.random() - 0.5, y: Math.random(), z: Math.random() - 0.5 }; const sp = 7 + Math.random() * 20 * S; spawn(x + (Math.random() - 0.5) * 3, y + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, d.x * sp, d.y * sp * 1.6 + 2, d.z * sp, 1, 0.45 + Math.random() * 0.4, 0, (2 + Math.random() * 8) * S, 0.5 + Math.random() * 2.2, 0); }
-    grabLight(x, y + 1, z, 0xffffff, 55 * S, 380 * S, 0.12, 0);
-    grabLight(x, y + 3 * S, z, 0xff5500, 25 * S, 280 * S, 2.5 + S, 1);
-    doFlash(Math.min(0.85, 0.3 * S));
-    mapExplosions.push({ wx: x, wz: z, life: 2.5 });
-    
-    if (skyMat) skyMat.uniforms.flashExp.value = Math.max(skyMat.uniforms.flashExp.value, 0.5 * S);
-    playExplosion(x, y, z, S);
-}
+let W = null; // world, created after assets load
+const state = {
+    time: 0.915, timeTarget: null, target: null, targetName: null, count: 3, fired: 0, muted: false,
+    lastImpact: null, elapsed: 0, track: null, envT: -1,
+};
 
-function upTime(dt) {
-    timeOfDay = (timeOfDay + dt / CFG.DAY_DUR) % 1.0;
-    const angle = (timeOfDay - 0.25) * Math.PI * 2;
-    const _sunDir = new THREE.Vector3(Math.cos(angle) * 0.55, Math.sin(angle), 0.38).normalize();
-    if (skyMat) {
-        skyMat.uniforms.sunDir.value.copy(_sunDir);
-        skyMat.uniforms.time.value += dt;
-        skyMat.uniforms.flashExp.value *= 0.88;
-        let maxAlt = 0;
-        for (const m of missiles) if (m.alive) maxAlt = Math.max(maxAlt, m.mesh.position.y);
-        skyMat.uniforms.altFactor.value = Math.min(1.0, maxAlt / 1200.0);
-    }
-    terrainMat.uniforms.sunDir.value.copy(_sunDir);
-    terrainMat.uniforms.camPos.value.copy(camera.position);
-    sunLight.position.copy(_sunDir).multiplyScalar(1000);
-    dayness = Math.max(0, _sunDir.y);
-    sunLight.intensity = dayness * 2.8 + 0.05;
-    ambLight.intensity = 0.03 + (dayness < 0.3 ? dayness / 0.3 : 1) * 0.3;
-    renderer.toneMappingExposure = 0.32 + dayness * 0.88;
-    const h = Math.floor(timeOfDay * 24);
-    const lbls = ['TENGAH MALAM', 'DINI HARI', 'FAJAR', 'PAGI', 'SIANG', 'SORE', 'SENJA', 'MALAM'];
-    const tLbl = document.getElementById('timeLbl');
-    if (tLbl) tLbl.textContent = `${String(h).padStart(2, '0')}:00 · ${lbls[Math.min(Math.floor(timeOfDay * 8), 7)]}`;
-}
+// time-of-day presets (computed from the sun model so DUSK/DAWN really are twilight)
+function sunY(t) { const a = (t - 0.25) * Math.PI * 2; const v = new THREE.Vector3(Math.cos(a) * 0.62, Math.sin(a) * 0.92, 0.42).normalize(); return v.y; }
+function solve(lo, hi, y) { for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; ((sunY(m) - y) * (sunY(hi) - sunY(lo)) > 0) ? hi = m : lo = m; } return (lo + hi) / 2; }
+const TOD = [
+    { name: 'MALAM', t: 0.915 },
+    { name: 'FAJAR', t: solve(0.18, 0.3, -0.035) },
+    { name: 'SIANG', t: 0.5 },
+    { name: 'SENJA', t: solve(0.7, 0.82, -0.035) },
+];
+let todIdx = 0;
 
-function boot() {
-    initAudio();
-    document.getElementById('boot').style.display = 'none';
-    
-    mc = document.getElementById('map-canvas');
-    if (mc) {
-        mapCtx = mc.getContext('2d');
-        mapBg = buildMapBg();
-        mc.addEventListener('click', e => {
-            playUIClick();
-            const rect = mc.getBoundingClientRect();
-            const mx = (e.clientX - rect.left) * (CFG.MAP_SZ / rect.width);
-            const my = (e.clientY - rect.top) * (CFG.MAP_SZ / rect.height);
-            const wx = (mx / CFG.MAP_SZ - 0.5) * CFG.MAP_WORLD;
-            const wz = (my / CFG.MAP_SZ - 0.5) * CFG.MAP_WORLD;
-            targetWorld = new THREE.Vector3(wx, gnd(wx, wz) + 0.2, wz);
-        });
-    }
-
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(CFG.PIXEL_RATIO);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    document.body.appendChild(renderer.domElement);
-
-    scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(fov, window.innerWidth / window.innerHeight, 0.1, 6000);
-    camera.position.set(0, 5, -55);
-    clock = new THREE.Clock();
-
-    sunLight = new THREE.DirectionalLight(0xfff4dd, 2.5);
-    sunLight.castShadow = true;
-    scene.add(sunLight);
-    ambLight = new THREE.AmbientLight(0x223355, 0.22);
-    scene.add(ambLight);
-
-    skyMat = createSkyMaterial();
-    skyMesh = buildSky(scene, skyMat);
-    const terr = buildTerrain(scene);
-    terrainMat = terr.material;
-    buildEnv(scene);
-    launcherObj = buildLauncher(scene, 0, gnd(0, 28), 28);
-    initParticles(scene);
-    initLightPool(scene);
-
-    document.addEventListener('mousemove', e => { if (isLocked) { yaw -= e.movementX * 0.0018; pitch -= e.movementY * 0.0018; pitch = Math.max(-1.4, Math.min(1.4, pitch)); } });
-    document.addEventListener('pointerlockchange', () => isLocked = !!document.pointerLockElement);
-    renderer.domElement.addEventListener('click', () => { if (!isLocked) renderer.domElement.requestPointerLock(); });
-    document.addEventListener('keydown', e => { 
-        keys[e.code] = true; 
-        if (e.code === 'KeyT' && isLocked) timeOfDay = (timeOfDay + 1/24) % 1.0; 
-
-        if (e.code === 'KeyP') {
-            playUIClick();
-            CFG.PERFORMANCE_MODE = !CFG.PERFORMANCE_MODE;
-            renderer.shadowMap.enabled = !CFG.PERFORMANCE_MODE;
-            scene.traverse(node => {
-                if (node.isMesh) {
-                    node.castShadow = !CFG.PERFORMANCE_MODE;
-                    node.receiveShadow = !CFG.PERFORMANCE_MODE;
-                }
-            });
-            renderer.setPixelRatio(CFG.PERFORMANCE_MODE ? 1.0 : CFG.PIXEL_RATIO);
-        }
+// ---------------------------------------------------------------- boot
+const bar = $('boot-bar'), bootStatus = $('boot-status'), bootBtn = $('boot-btn');
+loadAssets(renderer, (p, f) => { bar.style.width = `${Math.round(p * 85)}%`; bootStatus.textContent = `MEMUAT ${f.toUpperCase()}`; })
+    .then(async () => {
+        bootStatus.textContent = 'MENYIAPKAN MEDAN & SISTEM…';
+        await new Promise(r => setTimeout(r, 30));
+        buildWorld();
+        bar.style.width = '100%';
+        // warm up: compile shaders before the user starts
+        renderer.compile(scene, camera);
+        bootStatus.textContent = `SIAP · GRAFIS ${Q.name.toUpperCase()}`;
+        bootBtn.disabled = false;
+        requestAnimationFrame(loop);
     });
-    document.addEventListener('keyup', e => keys[e.code] = false);
-    document.addEventListener('wheel', e => { fov = Math.max(18, Math.min(90, fov + e.deltaY * 0.05)); camera.fov = fov; camera.updateProjectionMatrix(); });
 
-    document.getElementById('btn-minus').onclick = () => { playUIClick(); missileCount = Math.max(1, missileCount - 1); document.getElementById('count-display').textContent = String(missileCount).padStart(2, '0'); };
-    document.getElementById('btn-plus').onclick = () => { playUIClick(); missileCount = Math.min(80, missileCount + 1); document.getElementById('count-display').textContent = String(missileCount).padStart(2, '0'); };
-    document.getElementById('btn-fire').onclick = () => { playUIClick(); fireSalvo(scene, camera, missiles, launcherObj, targetWorld, missileCount, () => totalFired++); };
+bootBtn.addEventListener('click', () => {
+    initAudio();
+    $('boot').classList.add('gone');
+    $('hud').hidden = false;
+    toast(isTouch ? 'KETUK PETA UNTUK MEMILIH SASARAN' : 'KLIK PETA UNTUK MEMILIH SASARAN');
+    W.map.resize();
+});
 
-    const mapPanel = document.getElementById('map-panel');
-    const btnToggle = document.getElementById('btn-toggle-map');
-    const toggleMap = () => {
-        playUIClick();
-        mapPanel.classList.toggle('collapsed');
-        btnToggle.textContent = mapPanel.classList.contains('collapsed') ? '□' : '_';
+// ---------------------------------------------------------------- world
+function buildWorld() {
+    const sky = new SkySystem(scene, renderer, Q);
+    const terrain = new Terrain(scene, Q);
+    const lights = new LightPool(scene, Q.lights);
+    initParticles(scene, Q, TEX);
+    const debris = new Debris(scene, Q, {
+        rock: new THREE.MeshStandardMaterial({ map: TEX.groundDiff, color: 0x8f7f6c, roughness: 0.95 }),
+        concrete: new THREE.MeshStandardMaterial({ color: 0xb4ada0, roughness: 0.9, map: TEX.groundDiff }),
+        metal: new THREE.MeshStandardMaterial({ color: 0x8a8c86, roughness: 0.5, metalness: 0.7 }),
+    });
+    const explosions = new Explosions(scene, { lights, terrain, debris, sky, onShock, onFlash });
+    const targets = new Targets(scene, Q, debris, terrain, {
+        addFire: (p, r, d, k) => explosions.addFire(p, r, d, k),
+        secondary: (p, delay, S) => explosions.secondary(p, delay, S),
+    });
+    explosions.ctx.targets = targets;
+    const battery = new Battery(scene, { shadows: Q.shadows });
+    const missiles = new MissileManager(scene, lights);
+    battery.onLaunch = (tel, model, target) => {
+        const base = new THREE.Vector3(); model.root.getWorldPosition(base);
+        const m = missiles.launch(model, null, target, base);
+        m.engine = startEngine(base.x, base.y, base.z);
+        state.fired++;
+        state.track = m;
+        if (W.rig.mode !== 'FOLLOW' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
     };
-    btnToggle.onclick = (e) => { e.stopPropagation(); toggleMap(); };
-    document.getElementById('map-header').onclick = toggleMap;
-
-    loop();
+    const rig = new CameraRig(camera, canvas);
+    const post = new Post(renderer, scene, camera, Q);
+    const adapt = new AdaptiveResolution(renderer, (dpr) => { renderer.setPixelRatio(dpr); post.setSize(window.innerWidth, window.innerHeight, dpr); });
+    const map = new TacticalMap($('map-canvas'), pickTarget);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    const envSky = new THREE.Mesh(sky.sky.geometry, sky.sky.material); envSky.scale.setScalar(9000); envScene.add(envSky);
+    const batteryCenter = new THREE.Vector3(-3, gnd(0, 40) + 1, 40);
+    W = { sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter };
+    post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
+    bindUI();
+    $('qLbl').textContent = Q.name.toUpperCase();
+    updateHUD(true);
 }
+
+// ---------------------------------------------------------------- events from simulation
+function onFlash(p, S) {
+    const d = camera.position.distanceTo(p);
+    W.sky.flash += S * 60 / (d + 120);
+    // only flash the screen if the burst is on screen
+    const v = p.clone().project(camera);
+    if (v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2) {
+        const k = state.noFlash ? 0 : clamp(S * 50 / (d + 60), 0, 0.4) * (0.4 + 0.6 * W.sky.nightness);
+        const f = $('flash'); f.style.transition = 'none'; f.style.opacity = k;
+        requestAnimationFrame(() => { f.style.transition = 'opacity .5s ease-out'; f.style.opacity = 0; });
+    }
+}
+const shockQueue = [];
+function onShock(p, S, fuel) {
+    const d = camera.position.distanceTo(p);
+    shockQueue.push({ t: state.elapsed + d / CFG.SOUND_SPEED, amp: S * (fuel ? 1.5 : 1) * 90 / (d + 40) });
+    playExplosion(p.x, p.y, p.z, S * (fuel ? 1.5 : 1));
+}
+
+const hooks = {
+    hitTest: (tip, base) => W.targets.hitTest(tip, base),
+    onImpact: (p, m, hit) => {
+        if (m.engine) { m.engine.stop(); m.engine = null; }
+        W.explosions.detonate(p, 1.0, { direct: hit, W: 450 });
+        state.lastImpact = { p: p.clone(), t: state.elapsed };
+    },
+    onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15 }),
+    onSeparation: (p) => playSeparation(p.x, p.y, p.z),
+    onLiftoff: (m) => {
+        W.lights.flash(m.pos.x, m.pos.y + 1, m.pos.z, 0xffc890, 7e4, 260, 1.1, 'fire');
+        const d = camera.position.distanceTo(m.pos);
+        shockQueue.push({ t: state.elapsed + d / CFG.SOUND_SPEED, amp: 25 / (d + 30) });
+    },
+};
+
+// ---------------------------------------------------------------- UI
+function toast(msg, warn = false) {
+    const t = $('toast'); t.textContent = msg; t.classList.toggle('warn', warn); t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', TEL: 'PELUNCUR', TARGET: 'SASARAN' })[W.rig.mode]; }
+
+function pickTarget(x, z) {
+    playUIClick(1800);
+    const s = W.targets.nearest(x, z, 70);
+    if (s) { x = s.center.x; z = s.center.z; state.targetName = `${s.compound.name} · ${({ building: 'GEDUNG', hangar: 'HANGAR', tank: 'TANGKI BBM', radar: 'RADAR', vehicle: 'KENDARAAN' })[s.type]}`; }
+    else state.targetName = `GRID ${Math.round(x * CFG.DISPLAY_SCALE / 1000)} / ${Math.round(-z * CFG.DISPLAY_SCALE / 1000)}`;
+    const R = Math.hypot(x - W.batteryCenter.x, z - W.batteryCenter.z);
+    if (R < 140) { toast('SASARAN TERLALU DEKAT DENGAN BATERAI', true); return; }
+    state.target = new THREE.Vector3(x, gnd(x, z), z);
+    $('tgtLbl').textContent = `${state.targetName} · ${(R * CFG.DISPLAY_SCALE / 1000).toFixed(0)} km`;
+    $('btn-fire').disabled = false;
+    toast('SASARAN TERKUNCI');
+    if (isTouch && $('map-panel').classList.contains('open')) setTimeout(() => $('map-panel').classList.remove('open'), 350);
+}
+
+function fire() {
+    if (!state.target) { toast('PILIH SASARAN DI PETA', true); return; }
+    playUIClick(600);
+    const tg = scatterTargets(state.target, state.count);
+    W.battery.fire(tg);
+    for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
+    toast(`PERINTAH TEMBAK · ${state.count} RUDAL`);
+}
+
+function setTime(i) {
+    todIdx = i; state.timeTarget = TOD[i].t;
+    $('todLbl').textContent = TOD[i].name;
+}
+
+function bindUI() {
+    $('btn-fire').addEventListener('click', fire);
+    const setCount = (n) => { state.count = clamp(n, 1, CFG.MAX_SALVO); $('countLbl').textContent = state.count; playUIClick(); };
+    $('btn-minus').addEventListener('click', () => setCount(state.count - 1));
+    $('btn-plus').addEventListener('click', () => setCount(state.count + 1));
+    $('btn-cam').addEventListener('click', () => { W.rig.cycle(); syncCamLabel(); playUIClick(); });
+    $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
+    $('btn-q').addEventListener('click', () => { const i = QUALITY_NAMES.indexOf(Q.name); setQuality(QUALITY_NAMES[(i + 1) % QUALITY_NAMES.length]); });
+    $('btn-snd').addEventListener('click', () => { state.muted = !state.muted; setMuted(state.muted); $('btn-snd').classList.toggle('off', state.muted); });
+    // keep the tactical map canvas sized to its box whenever the panel opens/closes or rotates
+    if (window.ResizeObserver) new ResizeObserver(() => W.map.resize()).observe($('map-wrap'));
+    $('btn-map').addEventListener('click', () => { $('map-panel').classList.toggle('open'); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
+    $('tgt-info').addEventListener('click', () => { if (isTouch) { $('map-panel').classList.add('open'); requestAnimationFrame(() => W.map.resize()); } });
+    window.addEventListener('keydown', (e) => {
+        if (e.repeat) return;
+        if (e.code === 'KeyF' || e.code === 'Space') fire();
+        if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
+        if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
+        if (e.code === 'KeyM') $('map-panel').classList.toggle('open');
+        if (e.code === 'Digit1') { W.rig.setMode('FREE'); syncCamLabel(); }
+        if (e.code === 'Digit2') { W.rig.setMode('FOLLOW'); syncCamLabel(); }
+        if (e.code === 'Digit3') { W.rig.setMode('TEL'); syncCamLabel(); }
+        if (e.code === 'Digit4') { W.rig.setMode('TARGET'); syncCamLabel(); }
+    });
+    setTime(0);
+    syncCamLabel();
+}
+
+let hudT = 0;
+function updateHUD(force) {
+    const h = state.time * 24, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
+    $('timeLbl').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    $('battery').innerHTML = W.battery.tels.map(t => {
+        const cls = t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy';
+        return `<div class="row"><span class="k">${t.name}</span><span class="${cls}">${t.statusText}${t.queue.length ? ' · ' + t.queue.length : ''}</span></div>`;
+    }).join('');
+    const st = W.targets.stats; $('killLbl').textContent = `${st.destroyed}/${st.total}`;
+    const m = state.track && state.track.alive ? state.track : null;
+    const tele = $('telemetry');
+    if (m) {
+        tele.hidden = false;
+        const names = { IGNITION: 'PENGAPIAN', BOOST: 'FASE DORONG', COAST: 'MELUNCUR', RV: 'PEMISAHAN · RV', REENTRY: 'RE-ENTRY', TERMINAL: 'FASE TERMINAL' };
+        $('tPhase').textContent = names[m.phase] || m.phase;
+        $('tId').textContent = `#${m.id}`;
+        const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
+        $('tAlt').textContent = (agl * CFG.DISPLAY_SCALE / 1000).toFixed(1);
+        $('tSpd').textContent = (m.speed * CFG.DISPLAY_SCALE / 343 / 2.2).toFixed(1);
+        $('tRng').textContent = (Math.hypot(m.target.x - m.pos.x, m.target.z - m.pos.z) * CFG.DISPLAY_SCALE / 1000).toFixed(0);
+        $('tTof').textContent = m.age.toFixed(1);
+        $('tHeat').style.width = `${clamp(m.heat / 1.6, 0, 1) * 100}%`;
+    } else tele.hidden = true;
+}
+
+// ---------------------------------------------------------------- loop
+const timer = new THREE.Timer();
+const env = { sunDir: new THREE.Vector3(), sunStrength: 1, skyCol: new THREE.Color(), gndCol: new THREE.Color(), moonDir: new THREE.Vector3(), moonCol: new THREE.Color() };
 
 function loop() {
     requestAnimationFrame(loop);
-    const dt = Math.min(clock.getDelta(), 0.05);
-
-    if (launcherObj) updateLauncher(launcherObj, dt);
-    updateListener(camera);
-
-    if (isLocked) {
-        const sp = (keys['ShiftLeft'] || keys['ShiftRight']) ? 20 : 8;
-        const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, yaw, 0));
-        const rgt = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(0, yaw, 0));
-        if (keys['KeyW']) camera.position.addScaledVector(fwd, sp * dt);
-        if (keys['KeyS']) camera.position.addScaledVector(fwd, -sp * dt);
-        if (keys['KeyA']) camera.position.addScaledVector(rgt, -sp * dt);
-        if (keys['KeyD']) camera.position.addScaledVector(rgt, sp * dt);
-        camera.position.y += (gnd(camera.position.x, camera.position.z) + 2.8 - camera.position.y) * 0.15;
-    }
-    upTime(dt);
-    updateMissiles(missiles, dt, scene, camera, dayness, explode);
-    updateParticles(dt);
-    updateLights(dt);
-    if (mapCtx && mapBg) drawMap(mapCtx, mapBg, mapExplosions, missiles, launcherObj, camera, targetWorld, yaw);
-    document.getElementById('flightLbl').textContent = missiles.length;
-    document.getElementById('firedLbl').textContent = totalFired;
-    camera.rotation.order = 'YXZ'; camera.rotation.y = yaw; camera.rotation.x = pitch;
-    skyMesh.position.copy(camera.position);
-    renderer.render(scene, camera);
+    const rawDt = timer.update().getDelta();
+    if (state.paused) return;
+    simulate(Math.min(rawDt, 1 / 20));
+    W.post.render(Math.min(rawDt, 1 / 20), state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness);
+    W.adapt.update(rawDt * 1000);
 }
 
-document.getElementById('boot-btn').onclick = boot;
-window.addEventListener('resize', () => {
-    if (camera && renderer) {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
+function simulate(dt) {
+    state.elapsed += dt;
+    const t = state.elapsed;
+
+    // time of day: ease toward the selected preset
+    if (state.timeTarget !== null) {
+        let d = state.timeTarget - state.time; if (d > 0.5) d -= 1; if (d < -0.5) d += 1;
+        if (Math.abs(d) < 0.0005) { state.time = state.timeTarget; state.timeTarget = null; }
+        else state.time = (state.time + d * Math.min(1, dt * 1.6) + 1) % 1;
     }
+    W.sky.update(state.time, camera.position, dt, t);
+    const night = W.sky.nightness;
+
+    // environment map from the sky (re-baked when time changes noticeably)
+    if (Math.abs(state.time - state.envT) > 0.01) {
+        state.envT = state.time;
+        if (W.envRT) W.envRT.dispose();
+        W.envRT = W.pmrem.fromScene(W.envScene, 0, 1, 20000);
+        scene.environment = W.envRT.texture;
+        scene.environmentIntensity = lerp(0.03, 0.16, W.sky.dayness) + W.sky.twilight * 0.03;
+    }
+
+    // simulation
+    const track = state.track && state.track.alive ? state.track : W.missiles.flying[W.missiles.flying.length - 1] || null;
+    if (track) state.track = track;
+    W.battery.update(dt, t, night);
+    W.missiles.update(dt, t, hooks);
+    for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.phase !== 'COAST' && m.thrusting) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
+    W.explosions.update(dt, t);
+    W.debris.update(dt);
+    W.targets.update(dt, t, night);
+    W.terrain.update(dt, t);
+    W.lights.update(dt);
+
+    // shocks arriving at the camera
+    let shock = 0;
+    for (let i = shockQueue.length - 1; i >= 0; i--) {
+        if (state.elapsed >= shockQueue[i].t) { W.rig.addShake(shockQueue[i].amp); shockQueue.splice(i, 1); }
+    }
+    shock = clamp(W.rig.shake, 0, 1);
+
+    W.rig.update(dt, t, { batteryCenter: W.batteryCenter, target: state.target, trackMissile: state.track && state.track.alive ? state.track : null, lastImpact: state.lastImpact });
+    updateListener(camera);
+
+    env.sunDir.copy(W.sky.sunDir);
+    env.sunStrength = clamp(W.sky.sunDir.y * 4 + 0.6, 0, 1.6);
+    env.skyCol.copy(W.sky.hemi.color).multiplyScalar(W.sky.hemi.intensity * 0.55 + 0.012);
+    env.gndCol.copy(W.sky.hemi.groundColor).multiplyScalar(W.sky.hemi.intensity * 0.55 + 0.01);
+    env.moonDir.copy(W.sky.moonDir);
+    env.moonCol.setRGB(0.55, 0.62, 0.8).multiplyScalar(0.22 * W.sky.nightness * clamp(W.sky.moonDir.y * 5, 0, 1));
+    updateParticles(dt, t, camera, env, W.lights);
+
+    hudT -= dt;
+    if (hudT <= 0 && !$('hud').hidden) {
+        hudT = 0.1; updateHUD();
+        W.map.draw(0.1, {
+            battery: W.batteryCenter, compounds: W.targets.compounds, missiles: W.missiles.flying, impacts: W.explosions.mapMarks,
+            target: state.target, tels: W.battery.tels.map(t => t.worldPos), cam: camera.position,
+            camYaw: Math.atan2(-new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).x, -new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).z),
+        });
+    }
+
+}
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    if (W) { W.post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio()); W.map.resize(); }
 });
+// expose for debugging / automated checks
+window.__balistik = {
+    get W() { return W; }, state, fire, pickTarget, setTime,
+    // advance the simulation deterministically (used for automated visual checks)
+    step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); W.post.render(dt, state.elapsed, 0, W.sky.nightness); },
+    render() { W.post.render(1 / 60, state.elapsed, 0, W.sky.nightness); },
+};
