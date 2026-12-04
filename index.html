@@ -48,12 +48,14 @@
             <div class="row"><span class="k">WAKTU</span><span id="timeLbl">--:--</span></div>
             <div id="battery"></div>
             <div class="row"><span class="k">SASARAN HANCUR</span><span id="killLbl">0/0</span></div>
+            <div class="row"><span class="k">TINGKAT SUARA</span><span id="splLbl">— dB</span></div>
         </div>
 
         <div id="hud-tr">
             <button class="chip" id="btn-cam" title="Mode kamera (C)">KAM · <b id="camLbl">TEL</b></button>
             <button class="chip" id="btn-time" title="Waktu (T)">WAKTU · <b id="todLbl">MALAM</b></button>
             <button class="chip" id="btn-q" title="Kualitas grafis">GFX · <b id="qLbl">-</b></button>
+            <button class="chip" id="btn-aud" title="Output audio spasial (binaural / stereo / 5.1 / 7.1)">AUDIO · <b id="audLbl">BINAURAL</b></button>
             <button class="chip icon" id="btn-snd" title="Suara">♪</button>
         </div>
 
@@ -64,7 +66,10 @@
                 <div><span class="k">KECEPATAN</span><b id="tSpd">0</b><i>Mach</i></div>
                 <div><span class="k">JARAK SASARAN</span><b id="tRng">0</b><i>km</i></div>
                 <div><span class="k">WAKTU TERBANG</span><b id="tTof">0</b><i>s</i></div>
+                <div><span class="k">TEKANAN DINAMIS</span><b id="tQ">0</b><i>kPa</i></div>
+                <div><span class="k">BEBAN · AoA</span><b id="tG">0</b><i id="tAoa">g</i></div>
             </div>
+            <div class="tele-sub"><span id="tMass">MASSA —</span><span id="tThr">DORONG —</span></div>
             <div class="tele-bar"><div id="tHeat"></div></div>
             <div class="k small">PEMANASAN RE-ENTRY</div>
         </div>

@@ -6,7 +6,7 @@ import { SkySystem } from './engine/sky.js';
 import { Terrain } from './engine/terrain.js';
 import { Post } from './engine/post.js';
 import { LightPool } from './engine/lightPool.js';
-import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, playFireOrder, playCountdownPip, setAmbient } from './engine/audio.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, playFireOrder, playCountdownPip, setAmbient, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
 import { initParticles, updateParticles, FX } from './game/particles.js';
 import { MissileManager } from './game/missile.js';
 import { Battery, scatterTargets } from './game/launcher.js';
@@ -66,6 +66,7 @@ loadAssets(renderer, (p, f) => { bar.style.width = `${Math.round(p * 85)}%`; boo
 
 bootBtn.addEventListener('click', () => {
     initAudio();
+    $('audLbl').textContent = getAudioLayout();
     $('boot').classList.add('gone');
     $('hud').hidden = false;
     toast(isTouch ? 'KETUK PETA UNTUK MEMILIH SASARAN' : 'KLIK PETA UNTUK MEMILIH SASARAN');
@@ -86,7 +87,7 @@ function buildWorld() {
     const explosions = new Explosions(scene, { lights, terrain, debris, sky, onShock, onFlash });
     const targets = new Targets(scene, Q, debris, terrain, {
         addFire: (p, r, d, k) => explosions.addFire(p, r, d, k),
-        secondary: (p, delay, S) => explosions.secondary(p, delay, S),
+        secondary: (p, delay, S, kind) => explosions.secondary(p, delay, S, kind),
     });
     explosions.ctx.targets = targets;
     const battery = new Battery(scene, { shadows: Q.shadows });
@@ -128,22 +129,24 @@ function onFlash(p, S) {
     }
 }
 const shockQueue = [];
-function onShock(p, S, fuel) {
+function onShock(p, S, loud = 1) {
+    const k = typeof loud === 'number' ? loud : (loud ? 1.5 : 1);
     const d = camera.position.distanceTo(p);
-    shockQueue.push({ t: state.elapsed + soundDelay(d), amp: S * (fuel ? 1.5 : 1) * 90 / (d + 40) });
-    playExplosion(p.x, p.y, p.z, S * (fuel ? 1.5 : 1));
+    shockQueue.push({ t: state.elapsed + soundDelay(d), amp: S * k * 90 / (d + 40) });
+    playExplosion(p.x, p.y, p.z, S * k);
 }
 
 const hooks = {
-    hitTest: (tip, base) => W.targets.hitTest(tip, base),
+    hitTest: (a, b, base) => W.targets.hitTest(a, b, base),
     onImpact: (p, m, hit) => {
         if (m.engine) { m.engine.stop(); m.engine = null; }
         if (m.incoming) { m.incoming.stop(true); m.incoming = null; }
         if (m.whistle) { m.whistle.stop(); m.whistle = null; }
-        W.explosions.detonate(p, 1.0, { direct: hit, W: 450 });
+        const inside = hit && hit.structure && (hit.structure.type === 'building' || hit.structure.type === 'hangar');
+        W.explosions.detonate(p, 1.0, { direct: hit, W: 450, kind: inside ? 'structure' : 'ground' });
         state.lastImpact = { p: p.clone(), t: state.elapsed };
     },
-    onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15 }),
+    onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15, kind: 'booster' }),
     onSeparation: (p) => {
         playSeparation(p.x, p.y, p.z);
         // pyrotechnic bolts: a brief pop of light marks the staging event in the dark
@@ -199,6 +202,13 @@ function bindUI() {
     $('btn-cam').addEventListener('click', () => { W.rig.cycle(); syncCamLabel(); playUIClick(); });
     $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
     $('btn-q').addEventListener('click', () => { const i = QUALITY_NAMES.indexOf(Q.name); setQuality(QUALITY_NAMES[(i + 1) % QUALITY_NAMES.length]); });
+    $('btn-aud').addEventListener('click', () => {
+        const list = audioLayouts(), cur = getAudioLayout();
+        const next = list[(list.indexOf(cur) + 1) % list.length];
+        setAudioLayout(next); $('audLbl').textContent = next; playUIClick();
+        const hint = { BINAURAL: 'AUDIO BINAURAL · GUNAKAN HEADPHONE (HRTF + KETINGGIAN)', STEREO: 'AUDIO STEREO · SPEAKER', '5.1': 'AUDIO 5.1 · SPEAKER SURROUND', '7.1': 'AUDIO 7.1 · SPEAKER SURROUND' }[next];
+        toast(list.length <= 2 ? `${hint} · PERANGKAT INI ${maxOutputChannels()} KANAL` : hint);
+    });
     $('btn-snd').addEventListener('click', () => { state.muted = !state.muted; setMuted(state.muted); $('btn-snd').classList.toggle('off', state.muted); });
     // keep the tactical map canvas sized to its box whenever the panel opens/closes or rotates
     if (window.ResizeObserver) new ResizeObserver(() => W.map.resize()).observe($('map-wrap'));
@@ -229,16 +239,25 @@ function updateHUD(force) {
         return `<div class="row"><span class="k">${t.name}</span><span class="${cls}">${t.statusText}${t.queue.length ? ' · ' + t.queue.length : ''}</span></div>`;
     }).join('');
     const st = W.targets.stats; $('killLbl').textContent = `${st.destroyed}/${st.total}`;
+    const spl = getSPL();
+    const sl = $('splLbl'); sl.textContent = spl > 30 ? `${spl.toFixed(0)} dB` : '— dB';
+    sl.classList.toggle('warn', spl >= 120);
     const m = state.track && state.track.alive ? state.track : null;
     const tele = $('telemetry');
     if (m) {
         tele.hidden = false;
         const names = { IGNITION: 'PENGAPIAN', BOOST: 'FASE DORONG', COAST: 'MELUNCUR', RV: 'PEMISAHAN · RV', REENTRY: 'RE-ENTRY', TERMINAL: 'FASE TERMINAL' };
-        $('tPhase').textContent = names[m.phase] || m.phase;
+        const maxQ = m.phase === 'BOOST' && m.maxQAt > 0 && m.q < m.maxQ * 0.97 && m.age - m.maxQAt < 2.5;
+        $('tPhase').textContent = maxQ ? 'MAX-Q · ' + (names[m.phase] || m.phase) : (names[m.phase] || m.phase);
         $('tId').textContent = `#${m.id}`;
         const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
         $('tAlt').textContent = (agl * CFG.DISPLAY_SCALE / 1000).toFixed(1);
-        $('tSpd').textContent = (m.speed * CFG.DISPLAY_SCALE / 343 / 2.2).toFixed(1);
+        $('tSpd').textContent = m.mach.toFixed(1);
+        $('tQ').textContent = m.q.toFixed(0);
+        $('tG').textContent = m.gLoad.toFixed(1);
+        $('tAoa').textContent = `g · ${(m.aoa * 57.3).toFixed(1)}°`;
+        $('tMass').textContent = `MASSA ${(m.mass / 1000).toFixed(2)} t`;
+        $('tThr').textContent = m.thrustN > 0 ? `DORONG ${(m.thrustN / 1000).toFixed(0)} kN` : (m.phase === 'COAST' ? 'MESIN PADAM' : 'BALISTIK');
         $('tRng').textContent = (Math.hypot(m.target.x - m.pos.x, m.target.z - m.pos.z) * CFG.DISPLAY_SCALE / 1000).toFixed(0);
         $('tTof').textContent = m.age.toFixed(1);
         $('tHeat').style.width = `${clamp(m.heat / 1.6, 0, 1) * 100}%`;
@@ -259,7 +278,7 @@ function updateFpvOverlay() {
         const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
         $('fpvT').textContent = `T+${m.age.toFixed(1)}`;
         $('fpvAlt').textContent = `${(agl * CFG.DISPLAY_SCALE / 1000).toFixed(2)} km`;
-        $('fpvSpd').textContent = `M ${(m.speed * CFG.DISPLAY_SCALE / 343 / 2.2).toFixed(2)}`;
+        $('fpvSpd').textContent = `M ${m.mach.toFixed(2)}`;
         $('fpvRng').textContent = `${(m.pos.distanceTo(m.target) * CFG.DISPLAY_SCALE / 1000).toFixed(1)} km`;
     } else { $('fpvT').textContent = 'T−'; $('fpvAlt').textContent = '—'; $('fpvSpd').textContent = '—'; $('fpvRng').textContent = '—'; }
     $('fpvRec').classList.toggle('blink', !!m);
@@ -395,7 +414,9 @@ window.addEventListener('resize', () => {
 // expose for debugging / automated checks
 window.__balistik = {
     get W() { return W; }, state, fire, pickTarget, setTime,
+    audio: { getSPL, setAudioLayout, audioLayouts, getAudioLayout, maxOutputChannels },
     // advance the simulation deterministically (used for automated visual checks)
     step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); W.post.render(dt, state.elapsed, 0, W.sky.nightness, postFx()); },
+    sim(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt - 1e-9; i++) simulate(dt); },
     render() { W.post.render(1 / 60, state.elapsed, 0, W.sky.nightness, postFx()); },
 };

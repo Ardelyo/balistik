@@ -11,19 +11,61 @@ Simulator rudal balistik 3D berbasis **three.js** dan **Web Audio API**. Satu ba
 - **Partikel berpencahayaan**: asap disinari matahari, langit, bulan, dan hingga 6 lampu titik (api roket, ledakan). Ada emisi panas *blackbody*, urutan kedalaman, dan atlas tekstur fBm.
 - **Medan**: tekstur foto PBR (Poly Haven) tanpa pola berulang, lapisan kerusakan (hangus, tanah teraduk, bara yang berpendar), dan kawah yang mengubah bentuk mesh.
 
-### Fisika
-- **Terbang**: penyalaan, lalu *boost* dengan pemanduan *velocity-to-be-gained* dan koreksi drag prediktif, lalu *coast*, lalu pemisahan (booster jatuh berputar), lalu re-entry, lalu fase terminal dengan *proportional navigation*.
-- **Atmosfer eksponensial**: drag bergantung pada kepadatan udara. Angin berubah arah dan kecepatan terhadap ketinggian, sehingga jejak asap terpuntir.
-- **Re-entry**: pemanasan sebanding dengan √ρ·v³. Hulu ledak berpijar dan meninggalkan jejak plasma seperti meteor.
-- **Ledakan**: kilat, bola api yang mendingin (warna blackbody) dan naik, cincin kejut, rok debu, semburan tanah, batu dan puing beton/logam dengan pantulan dan gesekan, serta kolom asap yang terbawa angin.
-- **Kerusakan**: jarak terskala Hopkinson–Cranz *Z = R / W^(1/3)* menentukan rusak ringan, berat, atau hancur. Tangki BBM memicu ledakan sekunder. Suara dan guncangan kamera tiba sesuai kecepatan suara (343 m/s).
+### Fisika rudal
+- **Integrator sub-langkah tetap 240 Hz**: lintasan, pemanduan, dan deteksi tumbukan identik di 20, 60, maupun 144 fps. Tumbukan dideteksi secara *swept* (segmen antar sub-langkah), sehingga hulu ledak tidak lagi bisa menembus bangunan tipis saat frame melambat.
+- **Massa variabel**: propelan habis dengan laju konstan (6,4 t menjadi 3,0 t). Gaya dorong naik ±13 % dari permukaan laut ke vakum karena tekanan balik di mulut nosel turun (*F = F_vak − p_a·A_e*).
+- **Aerodinamika**: koefisien drag bergantung bilangan Mach (lonjakan drag transonik di sekitar Mach 1,1), kecepatan suara turun terhadap ketinggian sampai tropopause, gaya normal dari sudut serang, dan angin yang berubah terhadap ketinggian. Saat melewati Mach 1 di udara rendah muncul *vapor cone*.
+- **Fase terbang**: penyalaan, naik vertikal, program *roll*, belokan dengan *jet vane* (sirip grafit di semburan mesin terlihat bergerak mengikuti perintah kemudi), pemanduan *velocity-to-be-gained* yang memprediksi drag dengan model yang sama, *max-Q*, pemadaman mesin, pemisahan dengan pegas, hulu ledak diputar (spin) agar stabil, re-entry, lalu fase terminal dengan *proportional navigation*.
+- **Booster bekas** jatuh berguling: drag bergantung sudut datang (melintang ±8× lebih besar), momen pemulih sirip yang lemah, dan redaman aerodinamis. Saat menghantam tanah, sisa oksidatornya melepaskan awan oranye-cokelat (NO₂).
+- **Re-entry**: pemanasan ∝ √ρ·v³, perisai ablatif menghitam sesuai beban panas kumulatif, dan serpihan pijar terlepas ke jejak plasma.
+- **Telemetri**: ketinggian, Mach, tekanan dinamis (kPa) dengan penanda MAX-Q, beban g, sudut serang, massa, dan gaya dorong.
+- **Model**: ruang mesin dengan 4 sirip *clipped-delta* dan kemudi udara, *jet vane*, sambungan tangki, *raceway* kabel, *lifting lug*, pelat *umbilical*, kompartemen instrumen dengan palka, dan hulu ledak ablatif dengan ujung logam serta garis acuan putaran.
 
-### Audio
-- **Ledakan berlapis**: retakan gelombang kejut, dentuman sampel (dimulai tepat di transien sehingga terdengar bersamaan dengan kilatan), dentuman sub-bass, gemuruh panjang, hujan puing, dan gema luar ruang (reverb konvolusi).
-- **Hulu ledak datang**: raungan hipersonik saat re-entry, siulan yang diatur agar berakhir tepat saat tumbukan, dan dentuman sonik ganda ("ba-boom") di fase terminal.
-- **Mesin roket**: raungan, letupan supersonik, dan sub-bass yang mengikuti rudal, dengan *tail-off* saat mesin padam.
-- Hitung mundur peluncur, nada konfirmasi perintah tembak, serta suasana angin dan jangkrik di malam hari.
-- Jeda suara mengikuti jarak, tetapi dibatasi sekitar 0,3 detik agar ledakan tidak terasa terlambat.
+### Ledakan dan kerusakan
+- **Sistem resep**: ledakan di tanah, di dalam bangunan (debu beton pucat), tangki BBM (*BLEVE*: bola api menggulung lambat, asap hitam pekat), kendaraan (amunisi meletup beberapa detik), dan booster jatuh.
+- **Urutan**:
+  1. Kilat, lalu bola api bergumpal yang mendingin mengikuti warna *blackbody* dan berubah menjadi jelaga tepat saat api padam.
+  2. Cangkang kejut dan rok debu.
+  3. Mahkota ejekta dan pecahan yang melesat dengan jejak asap gelap.
+  4. Kolom asap dengan **topi jamur** (cincin vorteks: bagian atas bergulung keluar, bagian bawah ke dalam).
+  5. *Base surge* debu yang menyebar dan mengendap.
+  6. Kawah berasap selama satu menit dan api yang tersisa.
+- **Kerusakan berbasis tekanan ledak**: tekanan puncak dihitung dengan rumus Mills (*Ps = 1772/Z³ − 114/Z² + 108/Z*, *Z = R / W^(1/3)*) di setiap elemen struktur.
+- **Bangunan bersel**: setiap gedung tersusun dari sel struktural (satu bentang × satu lantai).
+  - Sel gagal di atas ±165 kPa. Tekanan yang lebih rendah meretakkan dan menghitamkan sel serta memecahkan kaca jendela (lampu jendela padam, serpihan kaca berkilau).
+  - Sel yang kehilangan penopang runtuh bertahap dari bawah ke atas, karena lantai hanya bisa membentang di atas satu bentang yang hilang. Akibatnya sebagian gedung bisa tetap berdiri sebagai reruntuhan dengan interior, pelat lantai, dan kolom yang terlihat.
+  - **Bayangan ledakan**: setiap sel utuh di antara pusat ledakan dan sebuah sel meredam gelombang kejut (dinding dan pelat memantulkan/menyerapnya), sehingga sisi gedung yang jauh dari ledakan bisa bertahan.
+  - Gundukan puing tumbuh setiap kali sel runtuh.
+- **Detail bangunan**: parapet, unit AC, tangki air berkaki, rumah tangga, tiang antena berlampu, pintu dengan kanopi, pita lantai, dan bekas noda di fasad.
+- **Struktur lain**:
+  - **Hangar** runtuh per segmen lengkung.
+  - **Tangki BBM** pecah dan lembaran logamnya terlempar, menyisakan tunggul hangus dan genangan api.
+  - **Kendaraan** terlempar dan berguling sebagai benda tegar, lalu terbakar.
+  - **Menara radar** roboh menjauhi ledakan.
+- **Lanskap**:
+  - Batu terlempar di atas 60 kPa, atau tergeser dan miring pada tekanan yang lebih rendah.
+  - Semak menguap, rebah ke arah luar dan terbakar, atau hangus.
+  - Sinar ejekta memancar dari kawah, dan kawah mengubah bentuk mesh medan.
+
+### Audio spasial berbasis objek (gaya Atmos)
+- **Setiap suara adalah objek 3D** dengan tingkat sumber nyata dalam dB SPL pada 1 m (ledakan 194 dB, mesin roket 180 dB, dentuman sonik 168 dB, dan seterusnya). Untuk setiap objek dihitung:
+  - penyebaran bola (−20·log₁₀ r);
+  - peredaman udara dalam dB per meter, ditambah *low-pass* sehingga ledakan jauh terdengar bergemuruh dan ledakan dekat terdengar retak;
+  - jeda rambat;
+  - reverb yang membesar dengan jarak.
+- **Jangkauan suara**: objek di bawah ambang dengar dibuang. Peta taktis menggambar radius **140 dB** (merusak pendengaran) dan **120 dB** (ambang nyeri) di sekitar setiap ledakan, dan HUD menampilkan **TINGKAT SUARA** (dB SPL) yang sampai ke kamera.
+- **Doppler alami**: panjang *delay line* tiap objek mengikuti jarak, sehingga nada hulu ledak berubah saat mendekat atau menjauh.
+- **Gema dari perbukitan**: suara ledakan besar memantul dari beberapa arah dan kembali sebagai objek tersendiri, lebih lambat dan lebih gelap.
+- **Output**: pilih lewat chip **AUDIO**.
+  - **BINAURAL**: HRTF untuk headphone, termasuk ketinggian (suara di atas kepala terdengar dari atas).
+  - **STEREO**.
+  - **5.1 / 7.1**: panning VBAP ke bed multikanal diskret dengan kanal LFE, bila perangkat menyediakan kanal sebanyak itu.
+- Catatan: browser tidak bisa mengeluarkan bitstream Dolby Atmos asli. Ini adalah *renderer* objek dengan prinsip yang sama, yang mengeluarkan binaural atau multikanal (dan bisa diteruskan ke spatializer sistem operasi).
+- **Lapisan suara**:
+  - Ledakan: retakan gelombang kejut, dentuman sampel, denyut sub-bass ke LFE, raungan bola api, gemuruh panjang, dan hujan puing.
+  - Mesin roket: raungan *pink noise*, letupan *shock cell*, dan sub-bass.
+  - Hulu ledak datang: raungan hipersonik saat re-entry, siulan yang berakhir tepat saat tumbukan, dan dentuman sonik ganda.
+  - Lainnya: hitung mundur peluncur, suasana angin stereo yang lebar, dan jangkrik di malam hari.
 
 ### TEL (truk peluncur)
 - Desain orisinal 8x8 dengan kabin terbelah, ruang mesin, spatbor, loker samping, dan kamuflase triplanar.
@@ -47,6 +89,7 @@ Simulator rudal balistik 3D berbasis **three.js** dan **Web Audio API**. Satu ba
 | Arah pandang / zoom | Seret mouse / scroll | Geser / cubit |
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
 | Peta | `M` | Tombol peta |
+| Output audio (binaural, stereo, 5.1, 7.1) | Chip **AUDIO** | Chip **AUDIO** |
 
 Kamera **FPV** (orang pertama) menempel pada rudal: kamera badan yang menghadap ke belakang saat fase dorong (seperti rekaman onboard peluncuran nyata), lalu kamera hidung pada hulu ledak setelah pemisahan, lengkap dengan kilau plasma saat re-entry dan layar **SINYAL HILANG** saat tumbukan. Sebelum peluncuran, kamera ini menampilkan rudal yang masih berdiri di peluncur.
 

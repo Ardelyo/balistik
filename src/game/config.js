@@ -80,7 +80,17 @@ export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 // shows them x40), so true 343 m/s timing on world metres matches neither the map nor what a
 // player expects; a short, distance-scaled delay keeps the "see first, hear after" cue
 // without the impact sound feeling late.
-export function soundDelay(d) { return Math.min(0.32, d / 1800); }
+// The curve saturates smoothly (no kink) so that the delay line that carries every audio
+// object glides continuously, which also yields a natural Doppler shift for moving sources.
+export function soundDelay(d) { return 0.32 * (1 - Math.exp(-d / 576)); }
+
+// Peak side-on overpressure (kPa) of a surface burst of W kg TNT at distance d (Mills 1987):
+// Ps = 1772/Z³ − 114/Z² + 108/Z, with Z = d / W^(1/3). Glass breaks around 3 kPa, light
+// structures fail at 30–50 kPa, reinforced concrete at ~100 kPa and above.
+export function overpressure(d, W) {
+    const Z = Math.max(0.35, d) / Math.cbrt(Math.max(1e-3, W));
+    return 1772 / (Z * Z * Z) - 114 / (Z * Z) + 108 / Z;
+}
 
 export function smoothstep(a, b, v) { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
 export function rand(a = 0, b = 1) { return a + Math.random() * (b - a); }
