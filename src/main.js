@@ -269,6 +269,12 @@ function bindUI() {
     $('btn-snd').addEventListener('click', () => { state.muted = !state.muted; setMuted(state.muted); $('btn-snd').classList.toggle('off', state.muted); });
     // keep the tactical map canvas sized to its box whenever the panel opens/closes or rotates
     if (window.ResizeObserver) new ResizeObserver(() => W.map.resize()).observe($('map-wrap'));
+    // ⚙ folds the secondary chips on phones and tablets
+    const more = $('hud-more'), moreBtn = $('btn-more');
+    const setMore = (on) => { more.classList.toggle('open', on); moreBtn.classList.toggle('on', on); moreBtn.setAttribute('aria-expanded', on); };
+    moreBtn.addEventListener('click', (e) => { e.stopPropagation(); setMore(!more.classList.contains('open')); playUIClick(); });
+    canvas.addEventListener('pointerdown', () => setMore(false));
+    $('map-panel').addEventListener('pointerdown', () => setMore(false));
     $('btn-map').addEventListener('click', () => { $('map-panel').classList.toggle('open'); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
     $('tgt-info').addEventListener('click', () => { if (isTouch) { $('map-panel').classList.add('open'); requestAnimationFrame(() => W.map.resize()); } });
     window.addEventListener('keydown', (e) => {
@@ -297,11 +303,14 @@ function updateHUD(force) {
         const cls = t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy';
         return `<div class="row"><span class="k">${t.name}</span><span class="${cls}">${t.statusText}${t.queue.length ? ' · ' + t.queue.length : ''}</span></div>`;
     }).join('');
+    // phones: one compact launcher row (a square per TEL) instead of three status lines
+    const ready = W.battery.tels.filter(t => t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL').length;
+    $('telDots').innerHTML = W.battery.tels.map(t => `<i class="${t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy'}"></i>`).join('') + `<b>${ready}/${W.battery.tels.length} SIAP</b>`;
     const st = W.targets.stats; $('killLbl').textContent = `${st.destroyed}/${st.total}`;
     updateMissionHUD();
-    // desktop: telemetry sits under the status panel, whose height changes with the mission
+    // telemetry always sits under the status panel, whose height changes with the mission
     const tl = $('hud-tl');
-    $('telemetry').style.top = (window.innerWidth > 760 && window.innerHeight > 520) ? `${tl.offsetTop + tl.offsetHeight + 10}px` : '';
+    $('telemetry').style.top = `${tl.offsetTop + tl.offsetHeight + 8}px`;
     const spl = getSPL();
     const sl = $('splLbl'); sl.textContent = spl > 30 ? `${spl.toFixed(0)} dB` : '— dB';
     sl.classList.toggle('warn', spl >= 120);

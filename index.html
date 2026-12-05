@@ -49,8 +49,9 @@
     <div id="hud" hidden>
         <div id="hud-tl" class="panel">
             <div class="brand">KOMANDO BALISTIK</div>
-            <div class="row"><span class="k">WAKTU</span><span id="timeLbl">--:--</span></div>
+            <div class="row" id="timeRow"><span class="k">WAKTU</span><span id="timeLbl">--:--</span></div>
             <div id="battery"></div>
+            <div class="row" id="batteryMini"><span class="k">PELUNCUR</span><span id="telDots"></span></div>
             <div class="row" id="killRow"><span class="k">SASARAN HANCUR</span><span id="killLbl">0/0</span></div>
             <div id="mhud" hidden>
                 <div class="mhud-title"><span id="mhName">MISI</span><span id="mhClock">0:00</span></div>
@@ -58,16 +59,19 @@
                 <div class="row"><span class="k">RUDAL TERSISA</span><span id="mhAmmo">0</span></div>
                 <div class="row" id="mhCivRow"><span class="k">KORBAN SIPIL</span><span id="mhCiv">0</span></div>
             </div>
-            <div class="row"><span class="k">TINGKAT SUARA</span><span id="splLbl">— dB</span></div>
+            <div class="row" id="splRow"><span class="k">TINGKAT SUARA</span><span id="splLbl">— dB</span></div>
         </div>
 
         <div id="hud-tr">
             <button class="chip" id="btn-menu" title="Daftar misi (Esc)">☰ <b id="menuLbl">MISI</b></button>
             <button class="chip" id="btn-cam" title="Mode kamera (C)">KAM · <b id="camLbl">TEL</b></button>
-            <button class="chip" id="btn-time" title="Waktu (T)">WAKTU · <b id="todLbl">MALAM</b></button>
-            <button class="chip" id="btn-q" title="Kualitas grafis">GFX · <b id="qLbl">-</b></button>
-            <button class="chip" id="btn-aud" title="Output audio spasial (binaural / stereo / 5.1 / 7.1)">AUDIO · <b id="audLbl">BINAURAL</b></button>
-            <button class="chip icon" id="btn-snd" title="Suara">♪</button>
+            <button class="chip icon" id="btn-more" title="Pengaturan" aria-label="Pengaturan" aria-expanded="false">⚙</button>
+            <div id="hud-more">
+                <button class="chip" id="btn-time" title="Waktu (T)">WAKTU · <b id="todLbl">MALAM</b></button>
+                <button class="chip" id="btn-q" title="Kualitas grafis">GFX · <b id="qLbl">-</b></button>
+                <button class="chip" id="btn-aud" title="Output audio spasial (binaural / stereo / 5.1 / 7.1)">AUDIO · <b id="audLbl">BINAURAL</b></button>
+                <button class="chip icon" id="btn-snd" title="Suara">♪</button>
+            </div>
         </div>
 
         <div id="telemetry" class="panel" hidden>
@@ -97,10 +101,11 @@
             <div id="fpvLost" hidden><b>SINYAL HILANG</b><span>TELEMETRI TERPUTUS · DAMPAK TERKONFIRMASI</span></div>
         </div>
         <div id="toast"></div>
-        <div id="hint" hidden><span id="hintStep"></span><span id="hintText"></span></div>
+
         <div id="joy"><div id="joy-knob"></div></div>
 
         <div id="map-panel" class="panel">
+            <div id="hint" hidden><span id="hintStep"></span><span id="hintText"></span></div>
             <div id="map-header">
                 <span>PETA TAKTIS</span>
                 <button id="btn-map" class="icon-btn" aria-label="Perbesar peta">⤢</button>
@@ -125,7 +130,7 @@
     <div id="mission-ui" hidden>
         <div class="m-card panel" id="mlist" hidden>
             <div class="m-head"><span>PILIH MISI</span><span id="mStars">★ 0/18</span></div>
-            <div id="mGrid"></div>
+            <div class="m-body"><div id="mGrid"></div></div>
             <div class="m-actions">
                 <button class="m-btn alt" id="m-free">MODE BEBAS</button>
                 <button class="m-btn alt" id="m-close">LANJUTKAN</button>
@@ -133,16 +138,22 @@
         </div>
         <div class="m-card panel" id="mbrief" hidden>
             <div class="m-head"><span id="bTitle">MISI</span><span id="bArea"></span></div>
-            <p id="bText" class="m-text"></p>
-            <div class="m-sec">SASARAN</div>
-            <ul id="bObj" class="m-list"></ul>
-            <div class="m-facts">
-                <div><span class="k">RUDAL</span><b id="bAmmo">0</b></div>
-                <div><span class="k">BATAS WAKTU</span><b id="bTime">—</b></div>
-                <div><span class="k">WAKTU</span><b id="bTod">—</b></div>
+            <div class="m-body m-split">
+                <div class="m-col">
+                    <p id="bText" class="m-text"></p>
+                    <div class="m-sec">SASARAN</div>
+                    <ul id="bObj" class="m-list"></ul>
+                </div>
+                <div class="m-col">
+                    <div class="m-facts">
+                        <div><span class="k">RUDAL</span><b id="bAmmo">0</b></div>
+                        <div><span class="k">BATAS WAKTU</span><b id="bTime">—</b></div>
+                        <div><span class="k">WAKTU</span><b id="bTod">—</b></div>
+                    </div>
+                    <div class="m-sec">BINTANG</div>
+                    <ul id="bStars" class="m-list stars"></ul>
+                </div>
             </div>
-            <div class="m-sec">BINTANG</div>
-            <ul id="bStars" class="m-list stars"></ul>
             <div class="m-actions">
                 <button class="m-btn alt" id="b-back">KEMBALI</button>
                 <button class="m-btn" id="b-start">MULAI MISI</button>
@@ -150,16 +161,22 @@
         </div>
         <div class="m-card panel" id="mresult" hidden>
             <div class="m-head"><span id="rTitle">MISI</span><span id="rName"></span></div>
-            <div id="rOutcome" class="r-outcome">MISI BERHASIL</div>
-            <div id="rReason" class="r-reason"></div>
-            <div id="rStars" class="r-stars"></div>
-            <div class="m-facts r-facts">
-                <div><span class="k">RUDAL</span><b id="rAmmo">0</b></div>
-                <div><span class="k">WAKTU</span><b id="rTime">0:00</b></div>
-                <div><span class="k">SIPIL</span><b id="rCiv">0</b></div>
-                <div><span class="k">SKOR</span><b id="rScore">0</b></div>
+            <div class="m-body m-split">
+                <div class="m-col">
+                    <div id="rOutcome" class="r-outcome">MISI BERHASIL</div>
+                    <div id="rReason" class="r-reason"></div>
+                    <div id="rStars" class="r-stars"></div>
+                </div>
+                <div class="m-col">
+                    <div class="m-facts r-facts">
+                        <div><span class="k">RUDAL</span><b id="rAmmo">0</b></div>
+                        <div><span class="k">WAKTU</span><b id="rTime">0:00</b></div>
+                        <div><span class="k">SIPIL</span><b id="rCiv">0</b></div>
+                        <div><span class="k">SKOR</span><b id="rScore">0</b></div>
+                    </div>
+                    <div id="rRecord" class="r-record"></div>
+                </div>
             </div>
-            <div id="rRecord" class="r-record"></div>
             <div class="m-actions">
                 <button class="m-btn alt" id="r-list">DAFTAR MISI</button>
                 <button class="m-btn alt" id="r-view">LIHAT</button>
