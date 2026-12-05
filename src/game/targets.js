@@ -139,6 +139,29 @@ export class Targets {
             { x: -1050, z: -260, name: 'GUDANG FOXTROT' },
         ];
         sites.forEach((s, i) => this._compound(s, i));
+        // civilian villages next to two of the military sites: protected, never a target
+        this._village({ x: 300, z: -760, name: 'DESA SUKAMAJU' });
+        this._village({ x: 610, z: -330, name: 'DESA KARANGSARI' });
+    }
+
+    _village(site) {
+        const { x: cx, z: cz } = site;
+        const comp = { ...site, structures: [], civilian: true };
+        const rot = rand(0, Math.PI);
+        const c = Math.cos(rot), sn = Math.sin(rot);
+        const tints = [[1.0, 0.92, 0.78], [0.94, 0.97, 1.0], [0.9, 1.0, 0.86], [1.0, 0.86, 0.8], [1.0, 1.0, 0.92]];
+        const ground = (x, z, w, d) => Math.min(gnd(x - w / 2, z - d / 2), gnd(x + w / 2, z - d / 2), gnd(x - w / 2, z + d / 2), gnd(x + w / 2, z + d / 2), gnd(x, z));
+        for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) {
+            if (Math.random() < 0.22) continue;
+            const lx = gx * 22 + rand(-3, 3), lz = gz * 20 + rand(-3, 3);
+            const x = cx + lx * c - lz * sn, z = cz + lx * sn + lz * c;
+            const w = rand(8, 11), d = rand(7, 9), floors = Math.random() < 0.3 ? 2 : 1;
+            const b = this._building(comp, x, ground(x, z, w + 2, d + 2) - 0.3, z, w, d, floors, rot + rand(-0.15, 0.15), tints[Math.floor(rand(0, tints.length))]);
+            b.civilian = true;
+            comp.structures.push(b);
+        }
+        this.terrain.paintDamage(cx, cz, 50, 0, 0.8, 0);
+        this.compounds.push(comp);
     }
 
     _add(obj, type, opts = {}) {
@@ -200,7 +223,7 @@ export class Targets {
         this.compounds.push(comp);
     }
 
-    _building(comp, x, y0, z, w, d, floors, rot) {
+    _building(comp, x, y0, z, w, d, floors, rot, tint = null) {
         const nx = clamp(Math.round(w / 4.5), 2, 5), nz = clamp(Math.round(d / 4.5), 2, 4), ny = floors;
         const h = ny * FLOOR_H + 0.3;
         const grp = new THREE.Group(); grp.position.set(x, y0, z); grp.rotation.y = rot;
@@ -208,7 +231,7 @@ export class Targets {
         const B = {
             nx, ny, nz, cw: w / nx, ch: h / ny, cd: d / nz, w, d, h,
             cells: new Uint8Array(n).fill(1), dmg: new Float32Array(n), win: new Float32Array(n).fill(1),
-            pend: [], details: [], dirty: true, fallen: 0, rubble: null, s: null, grp,
+            pend: [], details: [], dirty: true, fallen: 0, rubble: null, s: null, grp, tint: tint || [1, 1, 1],
         };
         B.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mats.building);
         B.mesh.castShadow = this.shadows; B.mesh.receiveShadow = this.shadows;
@@ -247,7 +270,7 @@ export class Targets {
                     nor.push(F.n[0], F.n[1], F.n[2]);
                     // soot is darker towards the top of a damaged cell
                     const ck = char * (k[1] > 0 ? 0.85 + 0.15 * char : 1);
-                    col.push(ck, ck, ck);
+                    col.push(ck * B.tint[0], ck * B.tint[1], ck * B.tint[2]);
                     aInt.push(interior); aWin.push(B.win[i]);
                 }
                 index.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -452,10 +475,10 @@ export class Targets {
         return null;
     }
 
-    nearest(x, z, maxD = 60) {
+    nearest(x, z, maxD = 60, filter = null) {
         let best = null, bd = maxD;
         for (const c of this.compounds) for (const s of c.structures) {
-            if (!s.alive) continue;
+            if (!s.alive || (filter && !filter(s))) continue;
             const d = Math.hypot(s.center.x - x, s.center.z - z);
             if (d < bd) { bd = d; best = s; }
         }
@@ -787,8 +810,13 @@ export class Targets {
         }
     }
 
+    // military targets only; civilian losses are reported separately
     get stats() {
-        const total = this.structures.length, alive = this.structures.filter(s => s.alive).length;
-        return { total, destroyed: total - alive };
+        let total = 0, destroyed = 0, civilian = 0, civilianLost = 0;
+        for (const s of this.structures) {
+            if (s.civilian) { civilian++; if (!s.alive) civilianLost++; }
+            else { total++; if (!s.alive) destroyed++; }
+        }
+        return { total, destroyed, civilian, civilianLost };
     }
 }

@@ -38,14 +38,18 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 .progress { height: 2px; background: var(--amber-faint); width: min(320px, 80%); margin: 0 auto; overflow: hidden; }
 #boot-bar { height: 100%; width: 0; background: var(--amber); box-shadow: 0 0 12px var(--amber); transition: width .25s; }
 #boot .status { font-size: 10px; letter-spacing: .25em; opacity: .5; margin-top: 10px; min-height: 1em; }
-#boot-btn {
-  margin-top: 28px; padding: 16px 54px; min-height: 52px; border: 1px solid var(--amber-dim); color: var(--amber);
-  font-size: 13px; letter-spacing: .5em; text-indent: .5em; background: rgba(255, 176, 64, .05);
+.boot-modes { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 28px; }
+.boot-cta {
+  padding: 16px 34px; min-height: 52px; min-width: 200px; border: 1px solid var(--amber-dim); color: #120c04;
+  font-size: 13px; letter-spacing: .4em; text-indent: .4em; background: var(--amber);
   clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
-  transition: background .2s, color .2s, opacity .3s;
+  transition: background .2s, color .2s, opacity .3s, filter .2s;
 }
-#boot-btn:not(:disabled):hover { background: var(--amber); color: #120c04; }
-#boot-btn:disabled { opacity: .3; cursor: default; }
+.boot-cta.alt { background: rgba(255, 176, 64, .05); color: var(--amber); }
+.boot-cta:not(:disabled):hover { filter: brightness(1.15); }
+.boot-cta.alt:not(:disabled):hover { background: var(--amber); color: #120c04; }
+.boot-cta:disabled { opacity: .3; cursor: default; }
+.boot-progress { font-size: 10px; letter-spacing: .2em; opacity: .55; margin-top: 12px; min-height: 1em; }
 .hints { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; margin-top: 28px; font-size: 10px; letter-spacing: .14em; opacity: .55; }
 .hints b { color: #ffe2b0; font-weight: 600; margin-right: 4px; }
 .hints.touch { display: none; }
@@ -119,6 +123,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 #map-hint { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 8px; letter-spacing: .2em; color: rgba(255, 226, 176, .6); pointer-events: none; text-shadow: 0 1px 3px #000; }
 #tgt-info { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 10px; letter-spacing: .1em; }
 #tgtLbl { color: #ffe2b0; text-align: right; }
+#tgtLbl.civ { color: var(--red); }
 #fire-row { display: flex; gap: 10px; padding: 10px; border-top: 1px solid var(--line); align-items: stretch; }
 .stepper { display: flex; align-items: center; border: 1px solid var(--line); }
 .step { width: 44px; height: 52px; font-size: 20px; color: var(--amber); }
@@ -137,40 +142,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 #btn-fire:active:not(:disabled) { transform: scale(.97); }
 #btn-fire:disabled { filter: grayscale(1) brightness(.5); cursor: default; }
 @keyframes armed { 50% { filter: brightness(1.25); } }
-
-/* ---------- RESPONSIVE ---------- */
-@media (max-width: 760px), (max-height: 520px) {
-  #hud-tl { min-width: 0; padding: 8px 10px; font-size: 10px; max-width: 46vw; }
-  #hud-tl .brand { font-size: 9px; margin-bottom: 4px; }
-  #battery .row { padding: 1px 0; }
-  .row { gap: 8px; }
-  .chip { min-height: 34px; padding: 0 9px; font-size: 9px; }
-  #telemetry { width: 190px; padding: 8px 10px; top: auto; bottom: calc(150px + var(--sab)); left: calc(8px + var(--sal)); }
-  .tele-grid b { font-size: 16px; }
-  .tele-grid div:nth-child(n+5), .tele-sub { display: none; }
-  #map-panel { width: auto; left: calc(8px + var(--sal)); right: calc(8px + var(--sar)); bottom: calc(8px + var(--sab)); }
-  #map-panel #map-wrap, #map-panel #map-hint { display: none; }
-  #map-panel.open #map-wrap { display: block; }
-  #map-panel.open #map-hint { display: block; }
-  #map-panel.open { top: calc(56px + var(--sat)); display: flex; flex-direction: column; }
-  #map-panel.open #map-wrap { flex: 1; aspect-ratio: auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
-  #map-panel.open #map-wrap { container-type: size; }
-  #map-panel.open #map-canvas { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); max-width: none; aspect-ratio: auto; }
-  #map-panel.open ~ #telemetry, #map-panel.open ~ #toast { display: none; }
-}
-@media (max-height: 520px) and (orientation: landscape) {
-  #map-panel { left: auto; width: 330px; }
-  #map-panel.open { width: min(62vh + 40px, 46vw); top: calc(8px + var(--sat)); }
-  #telemetry { bottom: calc(10px + var(--sab)); left: calc(8px + var(--sal)); }
-  #hud-tr { max-width: 50vw; }
-}
-@media (min-width: 761px) and (min-height: 521px) { #btn-map { display: none; } }
-
-/* narrow portrait phones: stack the chips down the right edge so they never cover the status panel */
-@media (max-width: 760px) and (orientation: portrait) {
-  #hud-tr { flex-direction: column; align-items: flex-end; flex-wrap: nowrap; max-width: 48vw; }
-  #toast { top: calc(176px + var(--sat)); max-width: 90vw; }
-}
 
 /* ---------------------------------------------------------------- FPV onboard camera overlay */
 #fpv { position: absolute; inset: 0; pointer-events: none; font-family: inherit; color: #e8f0e8; text-shadow: 0 0 4px rgba(0,0,0,.9); }
@@ -199,11 +170,191 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 /* in FPV the tactical panels step back so the feed reads like real onboard footage */
 body.fpv-on #telemetry { display: none; }
 body.fpv-on #hud-tl { opacity: .55; }
-@media (max-width: 760px) {
-  #fpv .fpv-top { font-size: 9px; gap: 8px; top: calc(222px + var(--sat)); }
-  #fpv .fpv-bottom { gap: 14px; bottom: calc(160px + var(--sab)); white-space: nowrap; font-size: 9px; }
-  #fpv .fpv-bottom b { font-size: 12px; }
-  #fpv .fpv-corner { display: none; }
-}
 #splLbl { font-variant-numeric: tabular-nums; }
 #splLbl.warn { color: var(--red); }
+
+/* ---------------------------------------------------------------- mission mode */
+#mhud { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.mhud-title { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; letter-spacing: .18em; color: var(--amber); margin-bottom: 4px; }
+#mhClock { color: #ffe2b0; font-variant-numeric: tabular-nums; }
+#mhClock.warn { color: var(--red); animation: blink 1s steps(2) infinite; }
+#mhObj .obj { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; font-size: 10px; letter-spacing: .06em; color: #ffe2b0; }
+#mhObj .obj i { font-style: normal; width: 10px; color: var(--amber); }
+#mhObj .obj.done { color: #7dff9a; opacity: .8; }
+#mhObj .obj.done i { color: #7dff9a; }
+#mhObj .obj span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+#mhCiv.warn { color: var(--red); }
+#mhAmmo.warn { color: var(--red); }
+#btn-menu b { color: var(--amber); }
+
+
+/* tutorial hint: docked right above the map panel in every layout */
+#hint {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px);
+  display: flex; gap: 10px; align-items: center; padding: 9px 12px; background: rgba(10, 8, 6, .84); border: 1px solid var(--amber-dim);
+  font-size: 10px; letter-spacing: .1em; line-height: 1.45; color: #ffe2b0; pointer-events: none; animation: hintIn .35s ease-out;
+}
+#hintStep { color: #120c04; background: var(--amber); padding: 2px 7px; font-weight: 700; letter-spacing: .1em; white-space: nowrap; }
+@keyframes hintIn { from { opacity: 0; transform: translateY(6px); } }
+body.fpv-on #hint { display: none; }
+
+/* settings chips: inline on wide screens, folded behind ⚙ on phones and tablets */
+#btn-more { display: none; }
+#hud-more { display: contents; }
+#batteryMini { display: none; }
+#telDots { display: flex; gap: 5px; align-items: center; white-space: nowrap; }
+#telDots i { width: 9px; height: 9px; border: 1px solid var(--amber-dim); display: inline-block; }
+#telDots i.ready { background: #7dff9a; border-color: #7dff9a; }
+#telDots i.busy { background: var(--amber); border-color: var(--amber); animation: blink 1s steps(2) infinite; }
+#telDots b { margin-left: 4px; font-weight: 400; color: #ffe2b0; font-size: 9px; letter-spacing: .08em; }
+
+#mission-ui { position: fixed; inset: 0; z-index: 260; display: grid; place-items: center; padding: calc(16px + var(--sat)) 16px calc(16px + var(--sab));
+  background: radial-gradient(ellipse at 50% 40%, rgba(20, 12, 4, .55), rgba(0, 0, 0, .78)); overflow-y: auto; }
+.m-card { width: min(640px, 100%); padding: 18px 20px; max-height: 100%; overflow-y: auto; }
+.m-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-family: var(--sans); font-weight: 800; letter-spacing: .26em; font-size: 13px; color: #ffe2b0; padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.m-head span:last-child { font-family: var(--mono); font-weight: 400; color: var(--amber); font-size: 11px; letter-spacing: .14em; }
+#mGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.m-mission { text-align: left; border: 1px solid var(--line); padding: 12px; background: rgba(255, 176, 64, .04); display: flex; flex-direction: column; gap: 6px; min-height: 96px; transition: border-color .2s, background .2s; }
+.m-mission:hover:not(:disabled) { border-color: var(--amber); background: rgba(255, 176, 64, .1); }
+.m-mission .n { font-size: 9px; letter-spacing: .2em; color: var(--amber-dim); }
+.m-mission .t { font-family: var(--sans); font-weight: 800; letter-spacing: .14em; font-size: 13px; color: #fff1d6; }
+.m-mission .a { font-size: 9px; letter-spacing: .14em; color: var(--amber-dim); }
+.m-mission .s { margin-top: auto; color: var(--amber); letter-spacing: .2em; font-size: 13px; }
+.m-mission .s .off { color: rgba(255, 176, 64, .2); }
+.m-mission:disabled { opacity: .35; cursor: default; }
+.m-text { font-family: var(--sans); font-size: 13px; line-height: 1.55; color: #f3e6cf; opacity: .9; margin-bottom: 12px; }
+.m-sec { font-size: 9px; letter-spacing: .24em; color: var(--amber-dim); margin: 10px 0 6px; }
+.m-list { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 11px; letter-spacing: .08em; color: #ffe2b0; }
+.m-list li::before { content: '◆'; color: var(--red); margin-right: 8px; font-size: 9px; }
+.m-list.stars li::before { content: '★'; color: var(--amber); }
+.m-list li.civ::before { content: '✚'; color: #7deb96; }
+.m-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.m-facts div { display: flex; flex-direction: column; gap: 3px; }
+.m-facts b { font-size: 17px; color: #fff1d6; font-weight: 600; font-variant-numeric: tabular-nums; }
+.r-facts { grid-template-columns: repeat(4, 1fr); }
+.m-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.m-btn { min-height: 46px; padding: 0 22px; font-size: 11px; letter-spacing: .26em; border: 1px solid var(--amber); background: var(--amber); color: #120c04; font-weight: 700;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+.m-btn.alt { background: rgba(255, 176, 64, .05); color: var(--amber); border-color: var(--amber-dim); font-weight: 400; }
+.m-btn:hover { filter: brightness(1.15); }
+.r-outcome { font-family: var(--sans); font-weight: 800; font-size: clamp(24px, 6vw, 36px); letter-spacing: .22em; text-align: center; color: #7dff9a; text-shadow: 0 0 24px rgba(80, 255, 140, .3); margin-top: 6px; }
+.r-outcome.fail { color: var(--red); text-shadow: 0 0 24px rgba(255, 74, 38, .35); }
+.r-reason { text-align: center; font-size: 11px; letter-spacing: .24em; color: var(--amber-dim); margin-top: 6px; }
+.r-stars { text-align: center; font-size: 40px; letter-spacing: .25em; margin: 12px 0 2px; color: var(--amber); text-shadow: 0 0 18px rgba(255, 176, 64, .45); }
+.r-stars .off { color: rgba(255, 176, 64, .16); text-shadow: none; }
+.r-record { text-align: center; font-size: 10px; letter-spacing: .24em; color: #7dff9a; margin-top: 10px; min-height: 1em; }
+
+.m-card { display: flex; flex-direction: column; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - var(--sat) - var(--sab)); overflow: hidden; }
+.m-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.m-head, .m-actions { flex: none; }
+
+/* ---------- RESPONSIVE ---------- */
+@media (min-width: 761px) and (min-height: 521px) { #btn-map { display: none; } }
+
+@media (max-width: 1100px), (max-height: 520px) {
+  #btn-more { display: block; }
+  #btn-more.on { border-color: var(--amber); color: var(--amber); }
+  #hud-more { display: none; position: absolute; top: calc(100% + 6px); right: 0; flex-direction: column; gap: 6px; min-width: 176px; padding: 8px;
+    background: rgba(10, 11, 12, .82); border: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); z-index: 5; }
+  #hud-more.open { display: flex; }
+  #hud-more .chip { text-align: left; min-height: 40px; }
+  #hud-more .chip.icon { text-align: center; }
+}
+
+/* phones (either orientation) */
+@media (max-width: 760px), (max-height: 520px) {
+  #hud-tl { min-width: 0; padding: 8px 10px; font-size: 10px; max-width: 46vw; }
+  #hud-tl .brand { font-size: 9px; margin-bottom: 4px; }
+  #battery, #timeRow, #splRow { display: none; }
+  #batteryMini { display: flex; }
+  #mhud { margin-top: 4px; padding-top: 4px; }
+  .row { gap: 8px; padding: 2px 0; }
+  .chip { min-height: 36px; padding: 0 10px; font-size: 9px; }
+  #toast { top: 40%; max-width: 90vw; white-space: normal; text-align: center; }
+  #telemetry { width: 190px; padding: 8px 10px; left: calc(8px + var(--sal)); }
+  .tele-head { margin-bottom: 6px; font-size: 10px; }
+  .tele-grid { gap: 6px 10px; }
+  .tele-grid b { font-size: 16px; }
+  .tele-grid div:nth-child(n+5), .tele-sub { display: none; }
+  .tele-bar { margin: 8px 0 3px; }
+  #map-panel { width: auto; left: calc(8px + var(--sal)); right: calc(8px + var(--sar)); bottom: calc(8px + var(--sab)); }
+  #map-panel #map-wrap, #map-panel #map-hint { display: none; }
+  #map-panel.open #map-wrap { display: block; }
+  #map-panel.open #map-hint { display: block; }
+  #map-panel.open { top: calc(56px + var(--sat)); display: flex; flex-direction: column; }
+  #map-panel.open #map-wrap { flex: 1; aspect-ratio: auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  #map-panel.open #map-wrap { container-type: size; }
+  #map-panel.open #map-canvas { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); max-width: none; aspect-ratio: auto; }
+  #map-panel.open ~ #telemetry, #map-panel.open ~ #toast, #map-panel.open #hint { display: none; }
+  #mhObj .obj { font-size: 9px; letter-spacing: 0; }
+  .mhud-title { font-size: 9px; letter-spacing: .1em; }
+  .m-card { padding: 14px; }
+  .m-text { font-size: 12px; }
+  .r-facts { grid-template-columns: repeat(2, 1fr); }
+  .m-actions { margin-top: 12px; }
+  .m-btn { padding: 0 12px; letter-spacing: .14em; flex: 1; min-height: 44px; }
+  .boot-cta { min-width: 0; flex: 1; padding: 14px 12px; letter-spacing: .22em; text-indent: .22em; }
+  #fpv .fpv-corner { display: none; }
+  #fpv .fpv-top { font-size: 9px; gap: 8px; }
+  #fpv .fpv-bottom { gap: 14px; white-space: nowrap; font-size: 9px; }
+  #fpv .fpv-bottom b { font-size: 12px; }
+}
+
+/* portrait phones */
+@media (max-width: 760px) and (orientation: portrait) {
+  #hud-tr { flex-direction: column; align-items: flex-end; flex-wrap: nowrap; max-width: 50vw; }
+  /* telemetry becomes a full-width strip under the status panel */
+  #telemetry { width: auto; right: calc(8px + var(--sar)); padding: 6px 10px; }
+  #telemetry .tele-head { margin-bottom: 4px; }
+  #telemetry .tele-grid { grid-template-columns: repeat(4, 1fr); }
+  #telemetry .tele-grid b { font-size: 15px; }
+  #telemetry .tele-bar, #telemetry .k.small { display: none; }
+  /* opened map hugs the square chart instead of stretching to the top */
+  #map-panel.open { top: auto; }
+  #map-panel.open #map-wrap { flex: none; aspect-ratio: 1; max-height: calc(100dvh - 300px); }
+  #fpv .fpv-top { top: auto; bottom: calc(206px + var(--sab)); }
+  #fpv .fpv-bottom { bottom: calc(176px + var(--sab)); }
+  #r-next { flex-basis: 100%; order: 5; }
+}
+@media (max-width: 400px) {
+  .boot-cta { letter-spacing: .14em; text-indent: .14em; font-size: 12px; }
+  .m-btn { letter-spacing: .1em; font-size: 10px; }
+}
+
+/* landscape phones */
+@media (max-height: 520px) and (orientation: landscape) {
+  #hud-tl { max-width: 36vw; }
+  #map-panel { left: auto; width: 330px; }
+  #map-panel.open { width: min(62vh + 40px, 46vw); top: calc(8px + var(--sat)); }
+  #hud-tr { max-width: 50vw; }
+  /* toasts sit in the free strip right of the status panel, under the chips */
+  #toast, #toast.show { top: calc(56px + var(--sat)); left: calc(36vw + 24px); right: auto; transform: none; max-width: calc(100vw - 36vw - 40px); font-size: 10px; letter-spacing: .12em; padding: 8px 12px; }
+  /* onboard feed readouts stack in the free bottom-left corner (telemetry is hidden in FPV) */
+  #fpv .fpv-top { top: auto; bottom: calc(52px + var(--sab)); left: calc(14px + var(--sal)); transform: none; font-size: 8px; gap: 6px; white-space: normal; flex-wrap: wrap; max-width: calc(100vw - 370px); }
+  #fpv .fpv-bottom { left: calc(14px + var(--sal)); bottom: calc(14px + var(--sab)); transform: none; }
+  /* mission cards spread into two columns so nothing has to scroll */
+  #mission-ui { padding: calc(8px + var(--sat)) calc(12px + var(--sar)) calc(8px + var(--sab)) calc(12px + var(--sal)); }
+  .m-card { width: min(760px, 100%); padding: 12px 16px; max-height: calc(100dvh - 16px - var(--sat) - var(--sab)); }
+  .m-head { padding-bottom: 8px; margin-bottom: 8px; font-size: 12px; }
+  .m-split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 0 20px; align-items: start; }
+  .m-split .m-facts { margin-top: 0; padding: 6px 0; }
+  .m-text { font-size: 11.5px; line-height: 1.5; margin-bottom: 6px; }
+  .m-sec { margin: 8px 0 4px; }
+  .m-list { gap: 3px; font-size: 10px; }
+  .m-facts b { font-size: 15px; }
+  #mGrid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .m-mission { min-height: 0; padding: 8px 10px; gap: 3px; }
+  .m-mission .t { font-size: 12px; }
+  .r-outcome { font-size: 24px; margin-top: 0; }
+  .r-stars { font-size: 30px; margin: 6px 0 0; }
+  .r-facts { grid-template-columns: repeat(2, 1fr); }
+  .m-actions { margin-top: 10px; }
+  .m-btn { min-height: 40px; flex: 0 1 auto; }
+}
+
+/* tablets: centre the onboard readouts in the space left of the map panel */
+@media (min-width: 761px) and (max-width: 1100px) and (min-height: 521px) {
+  #fpv .fpv-top { top: auto; bottom: calc(18% + 48px + var(--sab)); left: calc((100% - 324px) / 2); }
+  #fpv .fpv-bottom { left: calc((100% - 324px) / 2); }
+  #fpv .fpv-corner { display: none; }
+}

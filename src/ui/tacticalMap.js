@@ -71,14 +71,23 @@ export class TacticalMap {
             g.fillStyle = cg; g.beginPath(); g.arc(bx, by, S * 0.75, 0, Math.PI * 2); g.fill();
         }
         // structures
+        const mission = state.mission;
+        const pulse = 0.5 + 0.5 * Math.sin(this.sweep * 4);
         for (const comp of state.compounds) {
             const [cx, cy] = this.w2m(comp.x, comp.z);
-            g.fillStyle = 'rgba(255,220,170,0.55)'; g.font = `${6.5 * k}px ui-monospace, monospace`;
-            g.fillText(comp.name, cx + 9 * k, cy - 7 * k);
+            g.fillStyle = comp.civilian ? 'rgba(120,235,150,0.75)' : 'rgba(255,220,170,0.55)'; g.font = `${6.5 * k}px ui-monospace, monospace`;
+            g.fillText(comp.civilian ? `${comp.name} · SIPIL` : comp.name, cx + 9 * k, cy - 7 * k);
             for (const s of comp.structures) {
                 const [x, y] = this.w2m(s.center.x, s.center.z);
                 const w = Math.max(2 * k, s.size.x / CFG.MAP_WORLD * S), h = Math.max(2 * k, s.size.z / CFG.MAP_WORLD * S);
-                g.fillStyle = s.alive ? (s.damaged ? 'rgba(255,170,60,0.9)' : 'rgba(220,225,215,0.85)') : 'rgba(255,50,30,0.85)';
+                // open mission objectives: pulsing red bracket around the structure
+                if (mission && mission.isOpenTarget(s)) {
+                    const r = Math.max(w, h) / 2 + 3 * k + pulse * 1.5 * k;
+                    g.strokeStyle = `rgba(255,59,31,${0.55 + 0.45 * pulse})`; g.lineWidth = 1.3 * k;
+                    g.strokeRect(x - r, y - r, r * 2, r * 2);
+                }
+                if (s.civilian) g.fillStyle = s.alive ? (s.damaged ? 'rgba(255,200,90,0.9)' : 'rgba(120,235,150,0.9)') : 'rgba(255,50,30,0.85)';
+                else g.fillStyle = s.alive ? (s.damaged ? 'rgba(255,170,60,0.9)' : 'rgba(220,225,215,0.85)') : 'rgba(255,50,30,0.85)';
                 if (s.alive) g.fillRect(x - w / 2, y - h / 2, w, h);
                 else { g.strokeStyle = g.fillStyle; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(x - 2 * k, y - 2 * k); g.lineTo(x + 2 * k, y + 2 * k); g.moveTo(x + 2 * k, y - 2 * k); g.lineTo(x - 2 * k, y + 2 * k); g.stroke(); }
             }
