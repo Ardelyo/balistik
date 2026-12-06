@@ -37,8 +37,13 @@ export const GUESTS = [
       outfit: { top: 'fieldvest', innerCol: 0xf2f2f2, text: 'RELAWAN', hair: 'hijab', hijab: true, hijabCol: 0x2b3550, skin: 0xc8986f } },
 ];
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const pickN = (arr, n) => { const a = arr.slice(), out = []; while (out.length < n && a.length) out.push(a.splice(Math.floor(Math.random() * a.length), 1)[0]); return out; };
+const pick0 = (a) => a[Math.floor(Math.random() * a.length)];
+// lines that quote a live figure are only used once the world has it (no "0 ambulans")
+const NEEDS = ['amb', 'sar', 'damkar', 'police', 'army', 'bus', 'trips', 'toHosp', 'blocks', 'units', 'dead'];
+let _F = null;
+const usable = (t) => typeof t !== 'string' || !_F || NEEDS.every(k => !t.includes(`{${k}}`) || Number(_F[k]) > 0);
+const pick = (a) => { const ok = a.filter(usable); return pick0(ok.length ? ok : a); };
+const pickN = (arr, n) => { const a = arr.filter(usable).length >= n ? arr.filter(usable) : arr.slice(), out = []; while (out.length < n && a.length) out.push(a.splice(Math.floor(Math.random() * a.length), 1)[0]); return out; };
 export const fill = (s, F) => s.replace(/\{(\w+)\}/g, (_, k) => (F[k] != null ? F[k] : ''));
 const L = (who, text) => ({ who, text });
 
@@ -92,10 +97,14 @@ const OPEN = {
             'Selamat {greet}, pemirsa. Kita lanjutkan laporan khusus pascaserangan rudal hari ini.'],
         ['Hingga saat ini tercatat {impacts} ledakan sejak serangan pertama.',
             'Asap tebal masih terlihat dari lokasi ledakan di {target}.',
-            'Jalan menuju lokasi ditutup untuk kendaraan umum, hanya petugas dan ambulans yang diizinkan lewat.'],
+            'Jalan menuju lokasi ditutup untuk kendaraan umum, hanya petugas dan ambulans yang diizinkan lewat.',
+            'Sedikitnya {amb} ambulans, {sar} tim SAR, dan {damkar} unit pemadam kebakaran sudah dikerahkan ke lokasi.',
+            'Polisi menutup {blocks} ruas jalan menuju lokasi. Hanya kendaraan petugas yang diizinkan melintas.'],
         ['Petugas mencatat sedikitnya {fledN} warga mengungsi ke balai desa dan sekolah terdekat.',
             'Tim SAR gabungan masih menyisir bangunan yang rusak di sekitar lokasi.',
-            'Pemerintah daerah membuka posko pengungsian di wilayah selatan.'],
+            'Pemerintah daerah membuka posko pengungsian di wilayah selatan.',
+            'Pemerintah daerah mengerahkan {bus} bus untuk mengevakuasi warga {village} ke posko pengungsian di wilayah selatan.',
+            'RSUD Utara sejauh ini sudah menerima {toHosp} pasien yang dibawa dengan ambulans.'],
     ],
 };
 const CASUALTY = ['Data sementara mencatat {dead} warga meninggal dunia dan {hurt} lainnya luka-luka.', 'Korban jiwa tercatat {dead} orang. Jumlah ini masih bisa bertambah karena pencarian masih berlangsung.'];
@@ -105,7 +114,7 @@ function anchorOpen(ph, F) {
     const out = [L('anchor', pick(O[0])), L('anchor', pick(O[1]))];
     if (ph === 'after' && F.dead > 0) out.push(L('anchor', pick(CASUALTY)));
     else out.push(L('anchor', pick(O[2])));
-    return out.map(l => ({ ...l, text: fill(l.text, F) }));
+    return out.map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
 }
 
 // ---------------------------------------------------------------- field: anchor ↔ reporter
@@ -132,21 +141,28 @@ const FIELD = {
             'Akses menuju lokasi sudah ditutup. Hanya petugas yang diizinkan masuk.',
             'Bau asap cukup menyengat hingga ke titik ini, banyak warga menutup hidung dengan kain.',
             'Sebagian warga memilih bertahan di luar rumah karena khawatir ada ledakan susulan.',
-            'Kaca-kaca rumah di sepanjang jalan ini pecah akibat gelombang ledakan.'],
-        q: ['Andi, apakah sudah ada informasi soal korban dari petugas di sana?', 'Bagaimana kondisi warga yang mengungsi, Andi?', 'Andi, apakah aparat sudah memperluas radius aman?'],
+            'Kaca-kaca rumah di sepanjang jalan ini pecah akibat gelombang ledakan.',
+            'Di belakang saya terlihat ambulans dan mobil pemadam kebakaran yang terus berdatangan ke lokasi.',
+            'Polisi sudah memasang garis pembatas dan menutup jalan ini. Kendaraan umum diminta putar balik.',
+            'Truk-truk TNI baru saja melintas menuju lokasi untuk mengamankan area.',
+            'Tim SAR gabungan dengan rompi oranye terlihat menyisir puing-puing bangunan.',
+            'Sejak tadi sudah {trips} kali ambulans bolak-balik membawa korban ke RSUD Utara.'],
+        q: ['Andi, apakah sudah ada informasi soal korban dari petugas di sana?', 'Bagaimana kondisi warga yang mengungsi, Andi?', 'Andi, apakah aparat sudah memperluas radius aman?', 'Andi, berapa banyak petugas yang sudah ada di lokasi?'],
         a: ['Petugas belum bisa memberi angka pasti, Ratna. Tetapi kami melihat sedikitnya beberapa korban dibawa dengan tandu.',
             'Warga dikumpulkan di balai desa. Mereka sangat membutuhkan air bersih, selimut, dan obat-obatan.',
-            'Ya, aparat meminta semua orang menjauh setidaknya satu kilometer, termasuk kami para wartawan.'],
+            'Ya, aparat meminta semua orang menjauh setidaknya satu kilometer, termasuk kami para wartawan.',
+            'Dari pantauan kami ada {amb} ambulans, {police} mobil polisi, dan {sar} tim SAR di lokasi, dibantu kendaraan TNI.'],
     },
     thanks: ['Baik Andi, terima kasih. Tetap utamakan keselamatan Anda dan tim.', 'Terima kasih Andi Prasetyo dari lokasi. Jaga keselamatan.'],
     signoff: ['Baik Ratna. Demikian laporan dari lokasi. Kembali ke studio.', 'Terima kasih Ratna. Andi Prasetyo, KBN, melaporkan dari {village}.'],
 };
 function fieldSeg(ph, F) {
+    _F = F;
     const P = FIELD[ph];
-    const [b1, b2] = pickN(P.body, 2), qi = Math.floor(Math.random() * P.q.length);
+    const [b1, b2] = pickN(P.body, 2), qi = pick0(P.q.map((_, i) => i).filter(i => usable(P.a[i] || '')));
     return [L('anchor', pick(FIELD.intro)), L('reporter', pick(P.open)), L('reporter', b1), L('reporter', b2),
         L('anchor', P.q[qi]), L('reporter', P.a[qi] || pick(P.a)), L('anchor', pick(FIELD.thanks)), L('reporter', pick(FIELD.signoff))]
-        .map(l => ({ ...l, text: fill(l.text, F) }));
+        .map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
 }
 
 // ---------------------------------------------------------------- studio guest: anchor ↔ professor
@@ -178,7 +194,7 @@ function expertSeg(ph, F) {
     return [L('anchor', pick(PROF.intro)), L('prof', pick(PROF.hello)),
         L('anchor', a[0]), L('prof', a[1][0]), L('prof', a[1][1]),
         L('anchor', b[0]), L('prof', b[1][0]), L('prof', b[1][1]),
-        L('anchor', pick(PROF.thanks)), L('prof', pick(PROF.reply))].map(l => ({ ...l, text: fill(l.text, F) }));
+        L('anchor', pick(PROF.thanks)), L('prof', pick(PROF.reply))].map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
 }
 
 // ---------------------------------------------------------------- press conference
@@ -191,9 +207,11 @@ const PRESS = {
         'Kami tetap mengedepankan jalur diplomasi dan berkomunikasi dengan negara-negara sahabat.',
         'Kami meminta masyarakat tidak terpancing informasi yang belum terverifikasi.'],
     after: ['Pemerintah menyampaikan duka yang mendalam kepada keluarga korban.',
-        'Kami telah memerintahkan evakuasi warga dalam radius tiga kilometer dari lokasi.',
+        'Kami telah memerintahkan evakuasi warga dalam radius dua kilometer dari lokasi.',
         'Bantuan logistik dan tim medis sudah diberangkatkan ke lokasi sejak siang tadi.',
-        'Investigasi menyeluruh sedang berlangsung untuk mengetahui asal serangan.'],
+        'Investigasi menyeluruh sedang berlangsung untuk mengetahui asal serangan.',
+        'Sebanyak {units} unit kendaraan, termasuk {amb} ambulans dan {sar} tim SAR, sudah kami kerahkan ke lokasi.',
+        'Kami juga mengerahkan {bus} bus untuk mengevakuasi warga ke posko pengungsian di wilayah selatan.'],
     war: ['Sistem pertahanan udara kita berhasil mencegat sebagian rudal yang masuk.',
         'Warga diminta segera menuju tempat perlindungan terdekat setiap kali sirene berbunyi.',
         'Serangan terhadap kota-kota kita tidak akan dibiarkan.'],
@@ -209,7 +227,7 @@ function pressSeg(ph, F) {
     const st = ph === 'calm' ? PRESS.calm : F.war ? [...pickN(PRESS.after, 1), ...pickN(PRESS.war, 2)] : PRESS.after;
     const [q, a] = pick(PRESS.qa[ph]);
     return [L('anchor', pick(PRESS.intro)), L('gov', pick(PRESS.hello)), ...pickN(st, 3).map(t => L('gov', t)),
-        L('press', q), L('gov', a), L('anchor', pick(PRESS.close))].map(l => ({ ...l, text: fill(l.text, F) }));
+        L('press', q), L('gov', a), L('anchor', pick(PRESS.close))].map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
 }
 
 // ---------------------------------------------------------------- video call guest
@@ -223,12 +241,12 @@ const QA = {
     bnpb: {
         calm: [['{call}, sejauh mana kesiapan posko pengungsian?', 'Kami sudah menyiapkan dua belas posko di wilayah selatan.', 'Persediaan logistik cukup untuk satu minggu pertama.'],
             ['Apa yang perlu disiapkan warga dari sekarang?', 'Kenali jalur evakuasi di sekitar tempat tinggal masing-masing.', 'Siapkan tas siaga berisi dokumen penting, obat, senter, dan air minum.']],
-        after: [['{call}, berapa jumlah warga yang sudah mengungsi?', 'Data kami sementara mencatat sedikitnya {fledN} warga sudah mengungsi.', 'Angka ini kemungkinan masih bertambah hingga malam nanti.'],
+        after: [['{call}, berapa jumlah warga yang sudah mengungsi?', 'Data kami sementara mencatat sedikitnya {fledN} warga sudah mengungsi.', 'Kami sudah mengerahkan {bus} bus evakuasi dan membuka {posko} posko pengungsian.'],
             ['Apa kebutuhan paling mendesak di posko saat ini?', 'Air bersih, selimut, dan obat-obatan.', 'Kami juga minta warga tidak kembali ke rumah sebelum dinyatakan aman.']],
     },
     rs: {
         calm: [['{call}, bagaimana kesiapan rumah sakit menghadapi situasi darurat?', 'Seluruh unit gawat darurat kami siagakan dan stok darah sudah kami tambah.', 'Dokter dan perawat cadangan juga sudah dipanggil untuk berjaga.']],
-        after: [['{call}, berapa pasien yang sudah diterima rumah sakit?', 'Kami menerima puluhan pasien sejak ledakan terjadi.', 'Sebagian besar mengalami luka akibat pecahan kaca dan reruntuhan bangunan.'],
+        after: [['{call}, berapa pasien yang sudah diterima rumah sakit?', 'Sampai saat ini kami sudah menerima {toHosp} pasien sejak ledakan terjadi.', 'Sebagian besar mengalami luka akibat pecahan kaca dan reruntuhan bangunan.'],
             ['Apa yang paling dibutuhkan rumah sakit sekarang?', 'Kami sangat membutuhkan donor darah, terutama golongan O.', 'Tim medis kami bekerja tanpa henti sejak siang.']],
     },
     eco: {
@@ -270,7 +288,7 @@ function callSeg(ph, F, g) {
     const out = [L('anchor', pick(CALL.intro)), L('guest', pick(CALL.hello))];
     for (const p of pairs) out.push(L('anchor', p[0]), L('guest', p[1]), L('guest', p[2]));
     out.push(L('anchor', pick(CALL.thanks)), L('guest', pick(CALL.reply)));
-    return out.map(l => ({ ...l, text: fill(l.text, F2) }));
+    return out.map(l => ({ ...l, raw: l.text, text: fill(l.text, F2) }));
 }
 
 // ---------------------------------------------------------------- breaking, live commentary, replay
@@ -282,7 +300,7 @@ const BREAK = {
     next: ['Kita langsung ke gambar langsung dari kru kami di lapangan.', 'Kami hubungkan Anda dengan kamera kami di lokasi.'],
 };
 export function breakingLines(F) {
-    return [L('anchor', pick(F.war ? BREAK.war : BREAK.own)), L('anchor', pick(BREAK.next))].map(l => ({ ...l, text: fill(l.text, F) }));
+    return [L('anchor', pick(F.war ? BREAK.war : BREAK.own)), L('anchor', pick(BREAK.next))].map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
 }
 // what the reporter says live over the field footage, by moment
 export const LIVE = {
@@ -296,9 +314,18 @@ export const LIVE = {
     blast: ['Ledakan! Ledakan besar baru saja terjadi di arah {village}!',
         'Ratna, ledakan baru saja terjadi! Getarannya terasa sangat kuat sampai ke posisi kami!'],
     after: ['Asap hitam membumbung tinggi. Kami bisa merasakan panasnya angin dari arah ledakan.',
-        'Warga berteriak, sebagian berlari menjauh. Ambulans mulai terdengar.',
+        'Warga berteriak, sebagian berlari menjauh. Sirene ambulans dan mobil polisi mulai terdengar.',
         'Kami akan tetap di posisi aman ini dan terus memperbarui informasi. Kembali ke studio.'],
 };
+// the reporter calls each service as it reaches the scene
+LIVE.resp = [
+    ['police', 'Ratna, mobil polisi baru saja tiba. Petugas langsung memasang garis pembatas dan menutup jalan.'],
+    ['ambulance', 'Ambulans pertama sudah sampai di lokasi. Petugas medis berlari membawa tandu.'],
+    ['damkar', 'Mobil pemadam kebakaran juga sudah tiba dan mulai menyemprotkan air ke titik api.'],
+    ['sar', 'Tim SAR gabungan dengan rompi oranye baru saja turun dan mulai menyisir lokasi.'],
+    ['army', 'Truk-truk TNI berdatangan. Prajurit mulai mengamankan area di sekitar lokasi.'],
+    ['bus', 'Bus evakuasi terlihat menuju desa untuk menjemput warga.'],
+];
 export const REPLAY = {
     open: ['Pemirsa, kita lihat kembali detik-detik ledakan tersebut dalam tayangan ulang.', 'Berikut tayangan ulang saat ledakan terjadi, kami putar dalam gerak lambat.'],
     point: ['Perhatikan di bagian yang kami lingkari. Di titik inilah rudal menghantam.', 'Di sini terlihat jelas saat rudal jatuh, disusul kilatan dan gelombang ledakan.'],
@@ -324,6 +351,7 @@ const AFTER = [
     ['KEMANUSIAAN', (F, G) => [['anchor', anchorOpen('after', F)], ['call', callSeg('after', F, G(pick(['ngo', 'bmkg', 'diplo']))), G.last], ['field', fieldSeg('after', F)]]],
 ];
 export function story(ph, F, last) {
+    _F = F;
     const pool = (ph === 'calm' ? CALM : AFTER).filter(s => s[0] !== last);
     const [name, build] = pick(pool);
     const G = (k) => { const g = GUESTS.find(x => x.key === k) || GUESTS[0]; G.last = g; return g; };

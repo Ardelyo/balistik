@@ -3,7 +3,8 @@ import { gnd, clamp, lerp } from '../game/config.js';
 import { J } from '../game/player.js';
 import { SETS, SPOTS } from './newsroom.js';
 import { NewsCrew } from './newscrew.js';
-import { PEOPLE, story, head, breakingLines, LIVE, REPLAY, lineOf } from './newsscript.js';
+import { PEOPLE, story, head, breakingLines, LIVE, REPLAY, lineOf, fill } from './newsscript.js';
+import { NewsGfx, cueOf } from './newsgfx.js';
 
 // ---------------------------------------------------------------------------
 // NewsDesk: the producer of KBN, a live news channel that never goes off the air (camera BERITA).
@@ -103,15 +104,16 @@ export class NewsDesk {
         this.seen = new WeakSet(); this.lastStory = ''; this.impacts = 0; this._li = null; this.lastBlastP = null; this.blastT = -99;
         this.focus = V(0, 0, -600); this.handT = Math.random() * 40; this.wallPose = null; this.wallOn = false;
         this.lastFieldEnd = -99; this.storyN = 0;
+        this.gfx = new NewsGfx(); this.gfxOn = null; this.wallGfx = false;
     }
 
     reset() {
         this.mode = 'LIVE'; this.queue = []; this.seg = null; this.shot = null; this.first = true;
-        this.fx.fade = 1; this.cc = null; this.plate = null; this.replayPlaying = false; this.storyN = 0;
+        this.fx.fade = 1; this.cc = null; this.plate = null; this.replayPlaying = false; this.storyN = 0; this.gfxOn = null; this.gfx.hide();
     }
     leave(W) {
         if (this.N) { this.N.silence(); this.N.replay.stop(); if (this.N.staff.reporter) this.N.staff.reporter.hidden = true; this.N.van.visible = false; }
-        this.replayPlaying = false; this.wallOn = false;
+        this.replayPlaying = false; this.wallOn = false; this.gfxOn = null; this.gfx.hide();
     }
 
     // ------------------------------------------------------------ the world
@@ -134,9 +136,20 @@ export class NewsDesk {
         const tod = ((W.tod ?? 0.5) * 24 + 24) % 24;
         const P = this._focusNow(W);
         const rd = this.N && this.N.staff.reporter && !this.N.staff.reporter.hidden ? this.N.staff.reporter.pos.distanceTo(P) : 600;
+        const R = W.response, RS = R ? R.stats : {}, sc = R ? R.sceneCount() : {};
+        // evacuees: residents who ran (each stands for a household of the village) and bus loads
+        const evacN = Math.max(S.fled > 0 || RS.evac > 0 ? 0 : 120, (RS.evac || 0) + S.fled * 23);
+        const hh = Math.floor(tod), mm = Math.floor((tod % 1) * 60), clock = `${String(hh).padStart(2, '0')}.${String(mm).padStart(2, '0')}`;
+        const toHosp = Math.max(RS.toHosp || 0, Math.round(S.hurt * 0.8));
+        const incidents = R ? R.incidents.map(I => { const td = (tod - ((this.t || 0) - I.t) / 3600 + 24) % 24; return { name: I.name, blasts: I.blasts, clock: `${String(Math.floor(td)).padStart(2, '0')}.${String(Math.floor((td % 1) * 60)).padStart(2, '0')}` }; }) : [];
         return {
-            impacts: this.impacts, dead: S.dead, hurt: S.hurt, fledN: Math.max(120, S.fled * 37).toLocaleString('id-ID'),
-            target: String(W.targetName || 'SASARAN').toUpperCase(), village: this._village(W, P), war: !!W.war,
+            amb: sc.ambulance || RS.ambulance || 0, police: sc.police || RS.police || 0, damkar: sc.damkar || RS.damkar || 0, sar: sc.sar || RS.sar || 0,
+            army: sc.army || (RS.army || 0) + (RS.jeep || 0), bus: RS.bus || 0, units: RS.units || 0, trips: RS.trips || 0, toHosp, blocks: RS.blocks || 0,
+            evacN, posko: 1 + Math.floor(evacN / 400), searching: W.structures ? W.structures.filter(x => x.civilian && !x.alive).length : 0,
+            clock, focus: this.impacts > 0 && this.lastBlastP ? this.lastBlastP : null, roads: R ? R.roads : null, vehicles: R ? R.list : null, incidents,
+            impacts: this.impacts, dead: S.dead, hurt: S.hurt, fledN: evacN.toLocaleString('id-ID'),
+            target: String(W.targetName || (R && R.latest() ? R.latest().name : 'SASARAN')).toUpperCase(),
+            village: this.impacts > 0 && R && R.latest() && R.latest().village ? titleCase(String(R.latest().village.name).replace(/^(DESA|KOTA|KAMPUNG)\s+/i, '')) : this._village(W, P), war: !!W.war,
             greet: tod < 11 ? 'pagi' : tod < 15 ? 'siang' : tod < 18.5 ? 'sore' : 'malam',
             dist: `${Math.round(rd / 50) * 50} meter`,
         };
@@ -164,7 +177,12 @@ export class NewsDesk {
         if (seg.kind === 'call' && seg.guest) N.applyGuest(seg.guest);
         if (seg.kind === 'field') {
             const f = this._focusNow(W); this.focus = f.clone();
-            N.placeReporter(f, W.batteryCenter);
+            // after a strike the reporter stands at the police line, the responders behind him
+            const R = W.response, I = this.impacts > 0 && R ? R.latest() : null;
+            const cop = I ? I.units.find(v => v.kind === 'police' && v.onScene && !v.wrecked) : null;
+            let at = null;
+            if (cop) { const d = cop.pos.clone().sub(f).setY(0).normalize(); at = cop.pos.clone().addScaledVector(d, 14).add(V(-d.z * 5, 0, d.x * 5)); }
+            N.placeReporter(f, W.batteryCenter, at);
             // the reporter's distance and place go into his lines, now that he stands there
             const F = this._figures(W);
             for (const l of seg.lines) l.text = l.text.replace(/\d+ meter/, F.dist);
@@ -179,6 +197,12 @@ export class NewsDesk {
         seg.i++; seg.lt = 0; seg.gap = 0;
         if (seg.i >= seg.lines.length) { seg.done = true; return; }
         const L = seg.lines[seg.i], who = L.who;
+        if (L.raw) {
+            const F = this._figures(W), g = seg.guest;
+            if (g) Object.assign(F, { gname: g.name.replace(/,.*$/, ''), grole: g.role.replace(/,.*$/, '').toLowerCase(), call: g.call });
+            if (seg.village) F.village = seg.village;
+            L.text = fill(L.raw, F);
+        }
         const c = N.staff[who] || null;
         seg.ld = estDur(L.text);
         const voiced = who === 'press' ? N.speak(L.text, { fem: Math.random() < 0.4, age: 30 }) : N.speak(L.text, c);
@@ -192,6 +216,7 @@ export class NewsDesk {
         if (who === 'reporter') role = `Reporter KBN · Melaporkan dari ${seg.village || this._figures(W).village}`;
         if (firstTime) this.plate = { name: person.name, role, t0: t, dur: 6.5 };
         this.cc = { who, label: who === 'press' ? 'WARTAWAN' : '', text: L.text, t0: t };
+        this._cue(L, who, W, t);
         // who is talking, who is listening (and turns to the speaker)
         this._talking(who);
         // the camera follows the speaker
@@ -199,6 +224,25 @@ export class NewsDesk {
         this.lastWho = who;
         if (speakerChanged || !this.shot || this.shot.t > 5.5) this._cut(who, seg, t);
     }
+    // a line that quotes figures puts up a data board: full screen, or on the video wall behind
+    // the anchor. Boards stay at least 4.5 s; the same board is not repeated within 30 s.
+    _cue(L, who, W, t) {
+        // a question asks for the figures; the board goes up with the answer
+        const type = L.g || (/\?\s*$/.test(L.text) ? null : cueOf(L.text));
+        const keep = this.gfxOn && t - this.gfxOn.t0 < 4.5;
+        if (!type || (this.gfx.recently(type, t, 30) && !(this.gfxOn && this.gfxOn.type === type))) { if (!keep) this.gfxOn = null; return; }
+        if (this.gfxOn && this.gfxOn.type === type) return;
+        const calmOk = type === 'pasar' || type === 'angin' || type === 'peta' || type === 'evakuasi';
+        if (this.impacts === 0 && !calmOk) { if (!keep) this.gfxOn = null; return; }
+        if (keep) return;
+        const D = this._figures(W);
+        this.gfx.show(type, D, t);
+        // the anchor often stands it on the wall behind her instead
+        const wall = who === 'anchor' && Math.random() < 0.4;
+        this.gfxOn = { type, t0: t, wall };
+        if (wall) { this.shotName = null; this.shot = { name: 'anchorWall', fn: CAMS.anchorWall({ staff: this.N.staff, focus: this.focus }), t: 0, dur: 7, set: 'studio', seed: Math.random() * 50 }; }
+    }
+    get gfxFull() { return !!(this.gfxOn && !this.gfxOn.wall && this.mode === 'LIVE'); }
     _talking(who) {
         const N = this.N, S = N.staff;
         for (const k of ['anchor', 'prof', 'gov', 'guest', 'reporter']) { const c = S[k]; if (c && c.script) c.script.talk = k === who; }
@@ -255,7 +299,8 @@ export class NewsDesk {
     _wall(W, t) {
         const N = this.N, sh = this.shot;
         this.wallOn = this.mode !== 'FIELD' && !!sh && sh.set === 'studio';
-        if (!this.wallOn) return;
+        this.wallGfx = this.wallOn && !!this.gfxOn && this.gfxOn.wall;
+        if (!this.wallOn || this.wallGfx) return;
         const k = this.seg && this.seg.kind;
         const p = this.wallPose || (this.wallPose = { pos: V(), look: V(), fov: 38 });
         if (k === 'call') {
@@ -265,7 +310,7 @@ export class NewsDesk {
             CAMS.repMed({ staff: N.staff, focus: this.focus })(p, 0.5);
         } else {
             const f = this.mode === 'FIELD' ? this.crew.P : this._focusNow(W), a = t * 0.02;
-            p.pos.set(f.x + Math.cos(a) * 1500, gnd(f.x, f.z) + 420, f.z + Math.sin(a) * 1500); p.look.set(f.x, gnd(f.x, f.z) + 60, f.z); p.fov = 30;
+            const R = this.impacts > 0 ? 700 : 1500; p.pos.set(f.x + Math.cos(a) * R, gnd(f.x, f.z) + R * 0.3, f.z + Math.sin(a) * R); p.look.set(f.x, gnd(f.x, f.z) + (this.impacts > 0 ? 15 : 60), f.z); p.fov = this.impacts > 0 ? 24 : 30;
         }
     }
 
@@ -284,7 +329,8 @@ export class NewsDesk {
             const done = seg.voiced ? (N.spokeDone && seg.lt > 0.6) || seg.lt > seg.ld * 2.2 : seg.lt >= seg.ld;
             if (done) { seg.gap += dt; if (seg.gap > 0.35) this._nextLine(W, t); }
         }
-        if (seg.done) { this._talking(null); this.cc = null; }
+        if (seg.done) { this._talking(null); this.cc = null; this.gfxOn = null; }
+        if (this.gfxOn && this.gfx.D && Math.floor(t * 2) !== this._gfxTick) { this._gfxTick = Math.floor(t * 2); const D = this._figures(W); Object.assign(this.gfx.D, { vehicles: D.vehicles, amb: D.amb, police: D.police, sar: D.sar, army: D.army, damkar: D.damkar, bus: D.bus, evacN: D.evacN, toHosp: D.toHosp, trips: D.trips }); }
         // breaking news: go to the field when the announcement is done, or when it is about to land
         const climbing = this.ownLaunch && this.ownLaunch.m.alive && this.ownLaunch.m.vel && this.ownLaunch.m.vel.y > 0;
         if (seg.kind === 'breaking' && (seg.done || (seg.t > 4 && (climbing || live.some(m => tti(m) < 9))))) { this._startField(W, t, live); return; }
@@ -320,7 +366,7 @@ export class NewsDesk {
     _startBreaking(W, t, live, m) {
         const N = this.N, F = this._figures(W);
         F.war = !!W.war || !!m.enemy;
-        N.replay.stop(); this.replayPlaying = false; N.silence();
+        N.replay.stop(); this.replayPlaying = false; N.silence(); this.gfxOn = null;
         const seg = { kind: 'breaking', lines: breakingLines(F), story: -1 };
         this.queue = []; this.mode = 'LIVE'; this.lastWho = null;
         this._startSeg(seg, W, t);
@@ -330,7 +376,7 @@ export class NewsDesk {
     }
     _startField(W, t, live) {
         const N = this.N;
-        N.silence(); this._talking(null); this.cc = null; this.plate = null;
+        N.silence(); this._talking(null); this.cc = null; this.plate = null; this.gfxOn = null;
         this.mode = 'FIELD'; this.fieldT0 = t; this.fieldImpact = false; this.fieldBlast0 = this.blastT;
         this.queue = []; this.seg = null; this.shot = null;
         // where it will happen: the target of the round that lands first
@@ -350,7 +396,7 @@ export class NewsDesk {
         this.liveQ = [];
         if (own) this.liveQ.push({ who: 'anchor', text: lineOf(LIVE.base, F), at: t + 0.6 });
         this.liveQ.push({ who: 'reporter', text: lineOf(LIVE.start, F), at: t + (own ? 6.5 : 1.0) });
-        this.saidSoon = false; this.saidBlast = false; this.saidAfter = 0; this.liveSpeaking = null;
+        this.saidSoon = false; this.saidBlast = false; this.saidAfter = 0; this.liveSpeaking = null; this.respSaid = {};
         this.village = F.village;
         if (N.staff.reporter) N.staff.reporter.helmetOn = true;
     }
@@ -364,13 +410,13 @@ export class NewsDesk {
     _talkingField(who) { const S = this.N.staff; for (const k of ['anchor', 'prof', 'gov', 'guest', 'reporter']) { const c = S[k]; if (c && c.script) c.script.talk = k === who; } }
     _fieldUpdate(dt, t, W, cam, live) {
         const N = this.N, C = this.crew;
-        if (this.blastT > this.fieldBlast0 && !this.fieldImpact) { this.fieldImpact = true; this.fieldBlastT = this.blastT; }
+        if (this.blastT > this.fieldBlast0 && !this.fieldImpact) { this.fieldImpact = true; this.fieldBlastT = this.blastT; N.replay.keep = this.blastT; }
         // the round landing first, and where
         let soon = 99, track = null;
         for (const m of live) { const k = tti(m); if (k < soon) { soon = k; track = m; } }
         if (track && targetOf(track) && !this.fieldImpact) C.retarget(targetOf(track).clone().setY(gnd(targetOf(track).x, targetOf(track).z)));
         const since = this.fieldImpact ? t - this.fieldBlastT : 99;
-        this.out = C.update({ t, dt, since, blastP: this.fieldImpact ? this.lastBlastP : null, tti: soon, track, launchT: this.launchT }, cam);
+        this.out = C.update({ t, dt, since, blastP: this.fieldImpact ? this.lastBlastP : null, tti: soon, track, launchT: this.launchT, response: W.response }, cam);
         // the reporter reacts: he turns to look when it hits
         const r = N.staff.reporter;
         if (r && r.script) r.script.face = since < 5 ? this.lastBlastP : since < 30 ? r.pos.clone().multiplyScalar(2).sub(C.P) : null;
@@ -378,6 +424,11 @@ export class NewsDesk {
         if (!this.saidSoon && soon < 7 && t - this.fieldT0 > 2) { this.saidSoon = true; this.liveQ.push({ who: 'reporter', text: lineOf(LIVE.soon, this._figures(W)), at: t }); }
         if (this.fieldImpact && !this.saidBlast && since > 0.6) { this.saidBlast = true; this.liveQ = [{ who: 'reporter', text: lineOf(LIVE.blast, this._figures(W)), at: t }]; }
         if (this.fieldImpact && this.saidBlast && this.saidAfter < 2 && since > 5 + this.saidAfter * 4.5) { this.liveQ.push({ who: 'reporter', text: LIVE.after[this.saidAfter], at: t }); this.saidAfter++; }
+        // the responders arriving, as the reporter sees them
+        if (this.fieldImpact && W.response) {
+            const sc = W.response.sceneCount(), seen = this.respSaid || (this.respSaid = {});
+            for (const [k, txt] of LIVE.resp) if (sc[k] > 0 && !seen[k]) { seen[k] = true; this.liveQ.push({ who: 'reporter', text: txt, at: t }); break; }
+        }
         const busy = this.liveSpeaking && (N.speaking || t - this.liveSpeaking.t0 < this.liveSpeaking.dur);
         if (this.liveQ.length && this.liveQ[0].at <= t && (!busy || this.liveQ[0].text.startsWith('Ledakan') || this.liveQ[0].text.includes('ledakan baru saja'))) { const q = this.liveQ.shift(); this._say(q.who, q.text, t); }
         if (!busy && this.liveSpeaking) { this._talkingField(null); if (t - this.liveSpeaking.t0 > this.liveSpeaking.dur + 1) this.cc = null; }
@@ -388,7 +439,9 @@ export class NewsDesk {
         if (C.cutFlag) { C.cutFlag = false; }
         // back to the studio a while after the detonation (in a war the barrage never stops)
         const noM = live.length === 0;
-        const end = (this.fieldImpact && since > (noM ? 10 : 14)) || (!this.fieldImpact && noM && t - this.fieldT0 > 9) || t - this.fieldT0 > 70;
+        // stay while the responders are still racing to the scene (up to 45 s after the blast)
+        const coming = W.response && W.response.list.some(v => v.sirens && v.moving && !v.civil && v.pos.distanceTo(C.P) < 2600);
+        const end = (this.fieldImpact && since > (coming && since < 45 ? 45 : noM ? 10 : 14)) || (!this.fieldImpact && noM && t - this.fieldT0 > 9) || t - this.fieldT0 > 70;
         if (end) this._endField(W, t);
     }
     _endField(W, t) {

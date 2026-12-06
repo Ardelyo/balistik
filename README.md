@@ -259,6 +259,24 @@ Stasiun fiktif **KBN Berita Nusantara** siaran terus sampai kamu meluncurkan ses
 - **Grafis**: bug KBN, label LANGSUNG dan jam WIB, sumber kamera beserta jaraknya, papan nama, label BERITA TERKINI atau LAPORAN KHUSUS, judul, lokasi, teks berjalan, teks tertutup, bingkai sambungan video, dan label TAYANG ULANG. Tata letak menyesuaikan layar HP.
 - **Suara**: kalimat dibacakan dengan suara bahasa Indonesia bawaan browser kalau tersedia. Tombol **B** mematikan suara.
 
+- **Grafis data**: saat pembawa berita atau narasumber menyebut angka, muncul papan data layar penuh. Kadang papan itu tampil di video wall studio di belakang pembawa berita. Ada delapan jenis papan: korban, pengungsian, petugas di lokasi, peta situasi (zona 1 dan 2 km, unit yang bergerak secara langsung), RSUD, kronologi ledakan, pasar, serta arah angin dan asap. Angkanya langsung dari dunia game. Pertanyaan tidak memunculkan papan, yang memunculkan adalah jawabannya. File: `src/ui/newsgfx.js`.
+- **Kru di jalan**: setelah ledakan, kamera "jalan menuju lokasi" merekam ambulans dan mobil polisi yang melaju, dan kamera "garis polisi" merekam petugas yang bekerja. Siaran lapangan bertahan sampai sekitar 45 detik selama petugas masih berdatangan. Reporter menyebut setiap layanan yang tiba, lalu siaran beralih ke tayang ulang. Di cerita pascaserangan, reporter berdiri di garis polisi.
+
+### Jalan, lalu lintas, dan tanggap darurat
+
+Dunia sekarang punya jaringan jalan dua lajur. Jalan ini menghubungkan baterai, desa, sasaran militer, kota di selatan, serta lima fasilitas: RSUD Utara (IGD dan ambulans), Posko Pengungsian Selatan (tenda, dapur umum, tandon), Polsek Simpang, Pos SAR Gabungan, dan Markas Batalyon 412. Semua nama fiktif.
+
+- **Lalu lintas**: mobil warga berjalan di lajur kiri, melambat di tikungan, menjaga jarak, dan menepi untuk kendaraan bersirene. Setelah ada ledakan, mobil warga menghindari lokasi. Kendaraan yang terlalu dekat dengan ledakan hancur.
+- **Pengerahan otomatis** setelah tiap ledakan, dengan jeda seperti dispatch sungguhan:
+  - polisi memasang blokade dan menutup jalan;
+  - ambulans mengangkut korban bolak-balik ke RSUD;
+  - damkar, truk SAR, serta truk dan jip TNI datang ke lokasi;
+  - bus evakuasi menjemput warga desa terdekat. Warga berjalan ke bus, naik, dan dibawa ke posko.
+
+  Saat rudal terdengar datang, bus juga dikirim lebih dulu ke desa yang terancam. Petugas turun dari kendaraan: paramedis, tim SAR, polisi, dan prajurit berjalan bolak-balik antara kendaraan dan lokasi, lalu berlutut di dekat puing.
+- **KIRIM BANTUAN** (panel kiri bawah): kirim ambulans, polisi, damkar, tim SAR, TNI, atau bus tambahan ke lokasi terakhir. Panel ini menampilkan jumlah unit yang sudah ada di lokasi.
+- Semua kendaraan dibuat di kode dari kotak dan silinder dengan livery fiktif, misalnya AMBULANS · RSUD UTARA · 119, PEMADAM KEBAKARAN · 113, dan TIM SAR GABUNGAN. Setiap kendaraan digambar dengan satu draw call. Jalan dan kendaraan mengikuti permukaan tanah yang digambar, dan jalan dibangun ulang saat terkena kawah. File: `src/game/roads.js`, `facilities.js`, `vehicles.js`, `response.js`.
+
 ### Warga sipil
 
 Desa (dan kota sendiri di Mode Perang) dihuni warga (`src/game/civilians.js`), maksimal 120 orang, digambar dengan *instancing*. Warga berjalan-jalan dan mengobrol. Saat terdengar hulu ledak datang atau ada ledakan, mereka panik dan berlari menjauh; sebagian berlindung, sebagian berhenti untuk merekam. Gelombang ledakan menghempaskan mereka sebagai ragdoll lewat medan aliran udara yang sama dengan pemain. Yang terluka parah tidak bangun lagi, dan warga lain datang menolong. Jumlah korban dan pengungsi tampil di teks berjalan berita.
