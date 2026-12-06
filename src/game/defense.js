@@ -373,6 +373,7 @@ export class AirDefense {
     _burst(p) {
         this.lights.flash(p.x, p.y, p.z, 0xffe6c0, 6e4, 260, 0.3, 'flash');
         FX.fire.emit({ x: p.x, y: p.y, z: p.z, size: 6, size1: 14, life: 0.25, heat: 1, cool: 3, r: 1, g: 1, b: 1, a: 1, drag: 0, wind: 0 });
+        if (FX.blast) FX.blast.emit({ x: p.x, y: p.y, z: p.z, size: 7, size1: 19, grow: 1.6, life: 1.6, a: 1, r: 1, g: 1, b: 1, drag: 2, buoy: 0.5, wind: 0.3, fadeIn: 0.02 });
         for (let i = 0; i < 22; i++) FX.spark.emit({ x: p.x, y: p.y, z: p.z, vx: rand(-60, 60), vy: rand(-40, 60), vz: rand(-60, 60), size: 0.5, size1: 0.1, life: rand(0.5, 1.4), heat: 1, cool: 1.2, r: 1, g: 1, b: 1, a: 1, drag: 1.2, wind: 0, grav: 9.8 });
         for (let i = 0; i < 6; i++) FX.smoke.emit({ x: p.x, y: p.y, z: p.z, vx: rand(-8, 8), vy: rand(-3, 5), vz: rand(-8, 8), size: 3, size1: 11, life: rand(8, 14), a: 0.5, r: 0.3, g: 0.29, b: 0.27, drag: 2, wind: 0.3, heat: 0.4, cool: 1.5 });
         this.burst && this.burst(p);

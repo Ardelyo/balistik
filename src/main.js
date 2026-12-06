@@ -22,6 +22,7 @@ import { Explosions } from './game/explosions.js';
 import { CameraRig } from './ui/controls.js';
 import { TacticalMap } from './ui/tacticalMap.js';
 import { WarRun, WAR, loadWarBest } from './game/war.js';
+import { Props } from './game/props.js';
 import { MISSIONS, MissionRun, ObjectiveMarkers, loadProgress, isUnlocked, totalStars, fmtTime, objectiveLabel, TYPE_NAME } from './game/missions.js';
 
 const $ = (id) => document.getElementById(id);
@@ -131,6 +132,14 @@ function startWar() {
         onEnemyLaunch: launchEnemy,
     });
     state.war = war; resultShown = false;
+    // fortifications: sandbag walls on the threat side (north) of every defended position, fuel drums
+    const props = new Props(scene, { shadows: Q.shadows, low: Q.name === 'low' });
+    for (const s of war.defense.sites) props.revetment(s.pos.x, s.pos.z, 7.5, Math.PI * 1.15, -Math.PI / 2, 3);
+    for (const g of war.defense.guns) props.revetment(g.pos.x, g.pos.z, 4.2, Math.PI * 1.3, -Math.PI / 2, 2);
+    for (const t of W.battery.tels) props.revetment(t.worldPos.x, t.worldPos.z, 11, Math.PI * 0.9, -Math.PI / 2, 2);
+    props.drums(WAR.base.x - 48, WAR.base.z + 10, 9); props.drums(WAR.base.x + 50, WAR.base.z - 20, 6);
+    props.drums(W.batteryCenter.x - 20, W.batteryCenter.z + 40, 8);
+    props.build();
     war.defense.burst = (p) => onShock(p, 0.32);
     war.defense.onKill = (m, how) => war.killThreat(m, how);
     war.defense.onMiss = () => war.say('PENCEGAT MELESET', true);

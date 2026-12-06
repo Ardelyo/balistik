@@ -208,6 +208,9 @@ Butuh browser dengan WebGL2. Suara aktif setelah ketukan atau klik pertama.
 - Tekstur tanah (`dry_ground_rocks`, `aerial_sand`, `burned_ground_01`): [Poly Haven](https://polyhaven.com/) (CC0).
 - Atlas asap, api, glow, dan bekas hangus: dibuat secara prosedural (fBm dengan *domain warping*) untuk proyek ini.
 - Audio peluncuran dan ledakan: berkas audio yang sudah ada di repositori ini.
+- Flipbook ledakan (`Explosion02HD`) dan bola api (`FireBall02`): [Unity Labs VFX image sequences](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks) (CC0), dikonversi ke WebP.
+- Sirene serangan udara: rekaman tes sirene di Praha oleh nooly, [Freesound #382611](https://freesound.org/people/nooly/sounds/382611/) (CC0), dipotong 14 detik.
+- Karung pasir (`cement_bag`, tekstur diwarnai ulang jadi goni) dan drum BBM (`Barrel_01`): [Poly Haven](https://polyhaven.com/) (CC0), tekstur diperkecil ke 512 px.
 
 ## Referensi riset visual
 

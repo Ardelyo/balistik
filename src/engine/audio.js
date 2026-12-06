@@ -184,6 +184,7 @@ export function initAudio() {
         pk[i] = (b0 + b1 + b2 + b3 + b4 + b5 + r * 0.5362) * 0.11;
     }
     load('launch', 'launch.mp3'); load('explosion', 'explosion.mp3'); load('fire', 'firing.mp3');
+    load('siren', 'siren.mp3');   // air-raid siren test, Prague (Freesound #382611 by nooly, CC0)
     startAmbient();
     ctx.resume();
 }
@@ -758,6 +759,16 @@ export function setAmbient(nightness, quiet = 0) {
 export function playSiren(dur = 7) {
     if (!ctx) return;
     const t0 = ctx.currentTime;
+    // a real recording when it has loaded: distant, with the town's reverb
+    if (buffers.siren) {
+        const src = ctx.createBufferSource(); src.buffer = buffers.siren;
+        const g = ctx.createGain(); g.gain.value = 0.55;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+        src.connect(lp); lp.connect(g); g.connect(bedIn);
+        const rs = ctx.createGain(); rs.gain.value = 0.35; g.connect(rs); rs.connect(reverbIn);
+        src.start(t0);
+        return;
+    }
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(0.07, t0 + 0.8); g.gain.setValueAtTime(0.07, t0 + dur - 1.2); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1900;
