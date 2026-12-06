@@ -6,10 +6,11 @@ import { gnd, clamp, lerp, smoothstep } from '../game/config.js';
 //  FOLLOW : chase the newest missile, then hold on its impact
 //  TEL    : orbit the launch battery
 //  TARGET : observation post near the selected target
+//  PLAYER : walk as a soldier (first or third person); the body ragdolls in blasts (game/player.js)
 //  FPV    : first-person onboard camera: rear-facing body cam during boost (like real launch
 //           footage), nose cam on the warhead after separation, "signal lost" at impact
 
-export const MODES = ['FREE', 'FOLLOW', 'FPV', 'TEL', 'TARGET'];
+export const MODES = ['FREE', 'FOLLOW', 'FPV', 'TEL', 'TARGET', 'PLAYER'];
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class CameraRig {
@@ -40,6 +41,7 @@ export class CameraRig {
             const d = new THREE.Vector3(0, 0, -1).applyQuaternion(this.cam.quaternion);
             this.yaw = Math.atan2(-d.x, -d.z); this.pitch = Math.asin(clamp(d.y, -1, 1));
         }
+        if (m !== 'PLAYER' && document.pointerLockElement) document.exitPointerLock();
         this.mode = m; this.follow.init = false;
         this.fpvS = null;
     }
@@ -48,7 +50,7 @@ export class CameraRig {
     addShake(a) { this.shake = Math.min(2.5, this.shake + a); }
 
     _look(dx, dy) {
-        if (this.mode === 'FREE') { this.yaw -= dx; this.pitch = clamp(this.pitch - dy, -1.45, 1.45); }
+        if (this.mode === 'FREE' || this.mode === 'PLAYER') { this.yaw -= dx; this.pitch = clamp(this.pitch - dy, -1.45, 1.45); }
         else { this.orbit.yaw -= dx * 1.2; this.orbit.pitch = clamp(this.orbit.pitch + dy, -0.1, 1.35); }
     }
     _zoom(f) {
@@ -63,9 +65,10 @@ export class CameraRig {
         window.addEventListener('blur', () => { this.keys = {}; });
         // mouse drag look
         let drag = null;
-        el.addEventListener('mousedown', e => { drag = { x: e.clientX, y: e.clientY }; });
+        el.addEventListener('mousedown', e => { drag = { x: e.clientX, y: e.clientY }; if (this.mode === 'PLAYER' && el.requestPointerLock && !document.pointerLockElement) el.requestPointerLock(); });
         window.addEventListener('mouseup', () => { drag = null; });
         window.addEventListener('mousemove', e => {
+            if (document.pointerLockElement === el && this.mode === 'PLAYER') { this._look(e.movementX * 0.0025, e.movementY * 0.0025); return; }
             if (!drag) return;
             this._look((e.clientX - drag.x) * 0.0032, (e.clientY - drag.y) * 0.0032);
             drag = { x: e.clientX, y: e.clientY };
@@ -79,7 +82,7 @@ export class CameraRig {
         el.addEventListener('touchstart', e => {
             e.preventDefault();
             for (const t of e.changedTouches) {
-                const left = t.clientX < window.innerWidth * 0.42 && this.mode === 'FREE';
+                const left = t.clientX < window.innerWidth * 0.42 && (this.mode === 'FREE' || this.mode === 'PLAYER');
                 if (left && this.joy.id === null) {
                     this.joy.id = t.identifier; this.joy.ox = t.clientX; this.joy.oy = t.clientY;
                     if (this.joy.el) { this.joy.el.style.display = 'block'; this.joy.el.style.left = (t.clientX - 60) + 'px'; this.joy.el.style.top = (t.clientY - 60) + 'px'; }
@@ -123,9 +126,9 @@ export class CameraRig {
     update(dt, t, world) {
         const cam = this.cam;
         let look = null;
-        this.fovWant = this.mode === 'FREE' ? this.fov : (this.mode === 'FOLLOW' ? 58 : 50);
+        this.fovWant = this.mode === 'FREE' ? this.fov : this.mode === 'PLAYER' ? 74 : (this.mode === 'FOLLOW' ? 58 : 50);
         this.fpv.active = this.mode === 'FPV';
-        if (this.mode !== 'FPV') { cam.up.copy(UP); cam.near = this.nearDefault; this.fpv.lost = 0; this.fpv.heat = 0; }
+        if (this.mode !== 'FPV') { cam.up.copy(UP); cam.near = this.mode === 'PLAYER' ? 0.1 : this.nearDefault; this.fpv.lost = 0; this.fpv.heat = 0; }
         if (this.mode === 'FPV') {
             this._fpvUpdate(dt, t, world);
         } else if (this.mode === 'FREE') {
@@ -144,6 +147,8 @@ export class CameraRig {
             if (this.pos.y < gy) this.pos.y = gy;
             cam.position.copy(this.pos);
             cam.rotation.order = 'YXZ'; cam.rotation.set(this.pitch, this.yaw, 0);
+        } else if (this.mode === 'PLAYER' && world.player) {
+            world.player.applyCamera(cam, dt, this);
         } else if (this.mode === 'TEL' || this.mode === 'TARGET') {
             const center = this.mode === 'TEL' ? world.batteryCenter : (world.target || world.batteryCenter);
             if (this.mode === 'TEL') this.orbit.yaw += dt * 0.025;
@@ -285,7 +290,7 @@ export class CameraRig {
             // bottom of the frame, the plume and the shrinking ground behind it
             const q = m.model.root.quaternion;
             const out = this.tmp.set(1, 0, 0).applyQuaternion(q).normalize();
-            const p = m.pos.clone().addScaledVector(m.dir, 8.4).addScaledVector(out, 1.15);
+            const p = m.pos.clone().addScaledVector(m.dir, m.spec.camY).addScaledVector(out, m.spec.r + 0.71);
             cam.position.copy(p);
             cam.up.copy(out);
             // aim slightly outboard so the airframe sits along the bottom of the frame
@@ -295,7 +300,7 @@ export class CameraRig {
         } else if (m) {
             // nose camera on the re-entry vehicle, looking along the velocity
             const f = m.vel.lengthSq() > 1 ? m.vel.clone().normalize() : m.dir.clone();
-            const p = m.pos.clone().addScaledVector(m.dir, 4.1);
+            const p = m.pos.clone().addScaledVector(m.dir, m.spec.noseCam);
             cam.position.copy(p);
             // in a near-vertical dive "up" is ill-defined: blend continuously toward the
             // horizontal heading to the target instead of switching (no sudden roll flip),
@@ -321,7 +326,8 @@ export class CameraRig {
             const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
             const out = this.tmp.set(1, 0, 0).applyQuaternion(q).normalize();
             if (out.y < 0) out.negate();
-            const p = pos.clone().addScaledVector(dir, 8.4).addScaledVector(out, 1.15);
+            const ps = world.padMissile.spec;
+            const p = pos.clone().addScaledVector(dir, ps.camY).addScaledVector(out, ps.r + 0.71);
             cam.position.copy(p); cam.up.copy(out);
             cam.lookAt(pos.clone().addScaledVector(dir, -60).addScaledVector(out, 9));
             fp.kind = 'PAD'; this.fovWant = 78; fp.heat = 0;

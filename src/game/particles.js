@@ -166,12 +166,12 @@ export class ParticlePool {
             this.age[i] += dt;
             if (this.age[i] >= this.life[i]) { this._kill(i); continue; }
             const i3 = i * 3;
-            windAt(P[i3 + 1], t, w);
+            windAt(P[i3 + 1], t, w, P[i3], P[i3 + 2]);
             const dr = Math.exp(-this.drag[i] * dt);
             const wk = 1 - Math.exp(-this.windK[i] * dt);
             V[i3] = V[i3] * dr + (w.x - V[i3]) * wk;
             V[i3 + 2] = V[i3 + 2] * dr + (w.z - V[i3 + 2]) * wk;
-            V[i3 + 1] = V[i3 + 1] * dr + (this.buoy[i] * (this.heat[i] + 0.15) - this.grav[i]) * dt;
+            V[i3 + 1] = V[i3 + 1] * dr + (this.buoy[i] * (this.heat[i] + 0.15) - this.grav[i]) * dt + (w.y - V[i3 + 1]) * wk * 0.6;
             P[i3] += V[i3] * dt; P[i3 + 1] += V[i3 + 1] * dt; P[i3 + 2] += V[i3 + 2] * dt;
             this.rot[i] += this.rotV[i] * dt;
             this.heat[i] *= Math.exp(-this.cool[i] * dt);
@@ -220,13 +220,18 @@ export class ParticlePool {
     }
 }
 
-export const FX = { smoke: null, fire: null, spark: null };
+export const FX = { smoke: null, fire: null, spark: null, cloud: null };
 
 export function initParticles(scene, quality, TEX) {
     FX.smoke = new ParticlePool(scene, quality.smokeMax, TEX.smoke, 'smoke');
     FX.fire = new ParticlePool(scene, quality.fireMax, TEX.fire, 'fire');
     FX.spark = new ParticlePool(scene, Math.floor(quality.fireMax / 2), TEX.glow, 'fire', 1);
     FX.spark.mesh.renderOrder = 7;
+    // tall clouds (nuclear mushroom, stem): own pool without the scene's ground-haze fog, which is
+    // tuned for the low-level view and would erase a cloud several kilometres high
+    FX.cloud = new ParticlePool(scene, Math.floor(quality.smokeMax * 0.35), TEX.smoke, 'smoke');
+    FX.cloud.material.fog = false; FX.cloud.material.needsUpdate = true;
+    FX.cloud.mesh.renderOrder = 4;
     return FX;
 }
 
@@ -234,4 +239,5 @@ export function updateParticles(dt, t, camera, env, lights) {
     FX.smoke.update(dt, t, camera, env, lights);
     FX.fire.update(dt, t, camera, env, lights);
     FX.spark.update(dt, t, camera, env, lights);
+    FX.cloud.update(dt, t, camera, env, lights);
 }

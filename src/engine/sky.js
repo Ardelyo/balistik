@@ -1,3 +1,4 @@
+import { ENV } from '../game/config.js';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { TEX } from './assets.js';
@@ -123,7 +124,7 @@ export class SkySystem {
         this.starRot.makeRotationAxis(new THREE.Vector3(0.0, 0.92, 0.39).normalize(), t * Math.PI * 2 + 1.2);
         this.starMat.uniforms.rot.value.setFromMatrix4(this.starRot);
         this.flash *= Math.exp(-dt * 6);
-        this.starMat.uniforms.intensity.value = this.nightness;
+        this.starMat.uniforms.intensity.value = this.nightness * Math.max(0, 1 - ENV.w.cloud * 1.05);   // overcast hides the stars
         this.starMat.uniforms.flash.value = Math.min(0.9, this.flash);
 
         const moonUp = smoothstep(-0.05, 0.1, this.moonDir.y);
@@ -131,7 +132,7 @@ export class SkySystem {
         this.moon.lookAt(camPos);
         this.moonGlow.position.copy(this.moon.position);
         this.moonMat.uniforms.lightDir.value.copy(this.sunDir).lerp(this.moonDir, 0.35).normalize();
-        this.moonMat.uniforms.intensity.value = moonUp * (0.25 + 0.75 * this.nightness);
+        this.moonMat.uniforms.intensity.value = moonUp * (0.25 + 0.75 * this.nightness) * Math.max(0.05, 1 - ENV.w.cloud * 0.95);
         this.moonGlow.material.opacity = 0.25 * this.nightness * moonUp;
 
         // directional light: sun by day, moon by night
@@ -159,7 +160,13 @@ export class SkySystem {
         // night exposure is ~3x the day exposure, which would otherwise lift fogged ground to grey
         day.lerp(new THREE.Color(0.006, 0.009, 0.018), 1 - smoothstep(-0.11, 0.07, sy));
         this.scene.fog.color.copy(day);
-        this.scene.fog.density = lerp(0.00042, 0.00028, this.nightness);
+        // weather: overcast and haze thicken the air, storms darken the sky
+        const wx = ENV.w;
+        this.scene.fog.density = lerp(0.00042, 0.00028, this.nightness) * wx.fog;
+        const su = this.sky.material.uniforms;
+        su.turbidity.value = wx.haze;
+        if (su.cloudCoverage) { su.cloudCoverage.value = wx.cloud; su.cloudDensity.value = wx.cdens; }
+        if (wx.cloud > 0.6) { const dim = 1 - (wx.cloud - 0.6) * 1.6; this.dirLight.intensity *= dim; this.hemi.intensity *= 0.6 + 0.4 * dim; }
 
         this.exposure = lerp(1.25, 0.42, this.dayness);
         this.renderer.toneMappingExposure = this.exposure;

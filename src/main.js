@@ -1,14 +1,20 @@
 import * as THREE from 'three';
-import { CFG, gnd, clamp, lerp, rand, smoothstep, soundDelay } from './game/config.js';
+import { CFG, gnd, clamp, lerp, rand, smoothstep, soundDelay, ENV, WEATHER_ORDER, setWeather, windAt } from './game/config.js';
 import { Q, isTouch, AdaptiveResolution, setQuality, QUALITY_NAMES } from './engine/quality.js';
 import { loadAssets, TEX } from './engine/assets.js';
 import { SkySystem } from './engine/sky.js';
 import { Terrain } from './engine/terrain.js';
 import { Post } from './engine/post.js';
 import { LightPool } from './engine/lightPool.js';
-import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, playFireOrder, playCountdownPip, setAmbient, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, playFireOrder, playCountdownPip, setAmbient, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
 import { initParticles, updateParticles, FX } from './game/particles.js';
-import { MissileManager } from './game/missile.js';
+import { MissileManager } from './game/arsenal.js';
+import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/missileTypes.js';
+import { Rain } from './engine/rain.js';
+import { Nukes, nukeHOB, nukeRings } from './game/nuclear.js';
+import { Submunitions } from './game/submunitions.js';
+import { Player } from './game/player.js';
+import { WeaponPanel } from './ui/weaponPanel.js';
 import { Battery, scatterTargets } from './game/launcher.js';
 import { Debris } from './game/debris.js';
 import { Targets } from './game/targets.js';
@@ -38,6 +44,8 @@ const state = {
     time: 0.915, timeTarget: null, target: null, targetName: null, count: 3, fired: 0, muted: false,
     lastImpact: null, elapsed: 0, track: null, envT: -1,
     mission: null, inGame: false, menuPaused: false, impacts: 0,
+    mtype: (() => { const v = localStorage.getItem('balistik.mtype'); return MISSILE_TYPES[v] ? v : DEFAULT_TYPE; })(),
+    yieldKt: (() => { const v = parseFloat(localStorage.getItem('balistik.yield')); return [0.5, 2, 10].includes(v) ? v : 2; })(),
 };
 
 // a restart (new mission, retry) reloads the page so the world is rebuilt from scratch;
@@ -125,16 +133,25 @@ function buildWorld() {
         secondary: (p, delay, S, kind) => explosions.secondary(p, delay, S, kind),
     });
     explosions.ctx.targets = targets;
-    const battery = new Battery(scene, { shadows: Q.shadows });
+    const battery = new Battery(scene, { shadows: Q.shadows, type: state.mtype });
     const missiles = new MissileManager(scene, lights);
     battery.onLaunch = (tel, model, target) => {
         const base = new THREE.Vector3(); model.root.getWorldPosition(base);
         const m = missiles.launch(model, null, target, base);
-        m.engine = startEngine(base.x, base.y, base.z);
+        const sp = model.spec;
+        if (sp.nuclear) {
+            // airburst at the optimum height for the 5 psi range: aim the trajectory through it
+            m.yieldKt = state.yieldKt;
+            const hob = nukeHOB(m.yieldKt);
+            m.target.y = gnd(m.target.x, m.target.z) + hob;
+            m.burstAlt = m.target.y;
+        }
+        if (sp.thermobaric) m.burstAgl = sp.thermobaric.burst;
+        m.engine = startEngine(base.x, base.y, base.z, m.spec.model);
         playCountdownPip(base.x, base.y + 2, base.z, true);
         state.fired++;
         state.track = m;
-        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
+        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && W.rig.mode !== 'PLAYER' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
     };
     const rig = new CameraRig(camera, canvas);
     const post = new Post(renderer, scene, camera, Q);
@@ -145,7 +162,15 @@ function buildWorld() {
     const envSky = new THREE.Mesh(sky.sky.geometry, sky.sky.material); envSky.scale.setScalar(9000); envScene.add(envSky);
     const batteryCenter = new THREE.Vector3(-3, gnd(0, 40) + 1, 40);
     const markers = new ObjectiveMarkers(scene);
-    W = { sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
+    const subs = new Submunitions(scene, (p, b, hit) => {
+        const inside = hit && hit.structure && (hit.structure.type === 'building' || hit.structure.type === 'hangar');
+        // only every fourth bomblet gets its own sound object: the ripple still crackles, but
+        // twenty simultaneous spatialised voices would cost more than they add
+        subs.n = (subs.n || 0) + 1;
+        explosions.detonate(p, b.S, { direct: hit, W: b.W, kind: inside ? 'structure' : 'bomblet', quiet: subs.n % 4 !== 1 });
+    });
+    const nukes = new Nukes({ scene, lights, terrain, targets, explosions, camera, onFlash, onShockArrive });
+    W = { subs, nukes, player: new Player(scene, { targets }), rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
     $('qLbl').textContent = Q.name.toUpperCase();
@@ -165,11 +190,17 @@ function onFlash(p, S) {
     }
 }
 const shockQueue = [];
-function onShock(p, S, loud = 1) {
+// a nuclear shock front reached the camera: the sound arrives with it (true propagation)
+function onShockArrive(p, kPa, kt) {
+    shockQueue.push({ t: state.elapsed, amp: clamp(kPa * 0.9, 0.8, 12) });
+    playExplosion(p.x, p.y, p.z, 2.5 + 2.2 * Math.pow(kt, 0.3));
+    if (kPa > 3) toast(`GELOMBANG KEJUT · ${(kPa / 6.895).toFixed(1)} psi`, kPa > 20);
+}
+function onShock(p, S, loud = 1, kind = '') {
     const k = typeof loud === 'number' ? loud : (loud ? 1.5 : 1);
     const d = camera.position.distanceTo(p);
     shockQueue.push({ t: state.elapsed + soundDelay(d), amp: S * k * 90 / (d + 40) });
-    playExplosion(p.x, p.y, p.z, S * k);
+    playExplosion(p.x, p.y, p.z, S * k, kind);
 }
 
 const hooks = {
@@ -178,12 +209,65 @@ const hooks = {
         if (m.engine) { m.engine.stop(); m.engine = null; }
         if (m.incoming) { m.incoming.stop(true); m.incoming = null; }
         if (m.whistle) { m.whistle.stop(); m.whistle = null; }
+        if (m.jet) { m.jet.stop(); m.jet = null; }
         const inside = hit && hit.structure && (hit.structure.type === 'building' || hit.structure.type === 'hangar');
-        W.explosions.detonate(p, 1.0, { direct: hit, W: 450, kind: inside ? 'structure' : 'ground' });
+        const wh = m.spec.warhead;
+        if (m.spec.penetrator) {
+            // Young's penetration equation (metric): D = 1.8e-5 · S · N · (m/A)^0.7 · (V − 30.5).
+            // S: target penetrability (hard dry soil ≈ 1.6–2.2, reinforced concrete ≈ 0.9),
+            // N: nose shape factor. Above ~450 m/s a steel case starts to deform and erode, so
+            // the useful impact speed is capped there.
+            const P = m.spec.penetrator;
+            const V = Math.min(450, m.vel.length() * CFG.DISPLAY_SCALE / 2.2);
+            const A = Math.PI * (P.dia / 2) ** 2;
+            const Sx = inside ? 0.9 : P.S;
+            const depth = clamp(1.8e-5 * Sx * P.N * Math.pow(P.mass / A, 0.7) * Math.max(0, V - 30.5), 0.5, 15);
+            const q = p.clone();
+            W.explosions.pending.push({ delay: P.delay, fn: () => {
+                const lam = W.explosions.buried(q, depth, wh.W, wh.scale, hit);
+                toast(`PENETRASI ${depth.toFixed(1)} m · λ ${lam.toFixed(2)}`);
+            } });
+        } else W.explosions.detonate(p, wh.scale, { direct: hit, W: wh.W, kind: inside ? 'structure' : 'ground' });
         state.lastImpact = { p: p.clone(), t: state.elapsed };
         state.impacts++;
     },
-    onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15, kind: 'booster' }),
+    // airburst fuze fired (nuclear RV at its burst height, thermobaric rocket above the ground)
+    onAirburst: (p, m) => {
+        for (const k of ['engine', 'incoming', 'whistle', 'jet']) if (m[k]) { m[k].stop(true); m[k] = null; }
+        if (m.spec.nuclear) {
+            const n = W.nukes.detonate(p, m.yieldKt || 1);
+            state.lastNuke = n;
+            toast(`DETONASI NUKLIR · ${m.yieldKt} kt · ketinggian ${n.hob.toFixed(0)} m`, true);
+        } else if (m.spec.thermobaric) {
+            W.explosions.thermobaric(p, m.spec.thermobaric, null);
+        }
+        state.lastImpact = { p: m.target.clone().setY(gnd(m.target.x, m.target.z)), t: state.elapsed };
+        state.impacts++;
+    },
+    // cluster dispenser opened: hand the bomblets to the submunition system
+    onDispense: (p, v, m) => {
+        for (const k of ['engine', 'incoming', 'whistle']) if (m[k]) { m[k].stop(true); m[k] = null; }
+        playSeparation(p.x, p.y, p.z);
+        W.lights.flash(p.x, p.y, p.z, 0xffe2b8, 9000, 160, 0.25, 'flash');
+        W.subs.dispense(p, v, m.spec.cluster, (a, b) => W.targets.hitTest(a, b, null));
+        state.lastImpact = { p: m.target.clone(), t: state.elapsed + 2 };
+        state.impacts++;
+    },
+    onBoosterImpact: (p, v, m) => {
+        // a cruise missile's small booster case just thumps into the ground
+        if (m && m.spec.kind === 'cruise') W.explosions.detonate(p, 0.12, { W: 1.5, kind: 'booster' });
+        else W.explosions.detonate(p, 0.35, { W: 15, kind: 'booster' });
+    },
+    // highest standing structure top around (x, z): lets the cruise autopilot fly over buildings
+    obstacleTop: (x, z, pad) => {
+        let top = -Infinity;
+        for (const s of W.targets.structures) {
+            if (!s.alive && !s.B) continue;
+            const b = s.box;
+            if (x > b.min.x - pad && x < b.max.x + pad && z > b.min.z - pad && z < b.max.z + pad) top = Math.max(top, b.max.y);
+        }
+        return top;
+    },
     onSeparation: (p) => {
         playSeparation(p.x, p.y, p.z);
         // pyrotechnic bolts: a brief pop of light marks the staging event in the dark
@@ -201,7 +285,14 @@ function toast(msg, warn = false) {
     const t = $('toast'); t.textContent = msg; t.classList.toggle('warn', warn); t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
-function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN' })[W.rig.mode]; }
+// posts: 0 = 120 m from the target, 1 = 400 m, 2 = by the battery
+const POSTS = ['120 M DARI SASARAN', '400 M DARI SASARAN', 'DI DEKAT BATERAI'];
+function spawnPlayer(post) {
+    const r = W.player.spawn(post, state.target, W.batteryCenter, W.rig.yaw);
+    W.rig.yaw = r.yaw; W.rig.pitch = 0;
+    toast(`PEMAIN · ${POSTS[post]}`);
+}
+function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN', PLAYER: 'PEMAIN' })[W.rig.mode]; }
 
 function pickTarget(x, z) {
     playUIClick(1800);
@@ -233,17 +324,51 @@ function fire() {
         run.spend(state.count);
     }
     playUIClick(600); playFireOrder();
-    const tg = scatterTargets(state.target, state.count);
-    W.battery.fire(tg);
+    const spec = missileType(state.mtype);
+    let warn = null;
+    if (spec.nuclear) {
+        const info = nukeRings(state.yieldKt);
+        const db = Math.hypot(W.batteryCenter.x - state.target.x, W.batteryCenter.z - state.target.z);
+        if (db < info.rings[1].r) warn = `BAHAYA: BATERAI DI DALAM RADIUS 5 psi (${info.rings[1].r.toFixed(0)} m)`;
+        else if (db < info.rings[3].r) warn = `PERINGATAN: BATERAI DALAM RADIUS 1 psi · ${state.yieldKt} kt`;
+    }
+    const tg = scatterTargets(state.target, state.count, spec.scatter);
+    W.battery.fire(tg, spec.id);
     for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
-    toast(`PERINTAH TEMBAK · ${state.count} RUDAL`);
+    toast(warn || `PERINTAH TEMBAK · ${state.count} × ${spec.short}${spec.nuclear ? ' · ' + state.yieldKt + ' kt' : ''}`, !!warn);
     if (run && run.ammo > 0 && state.count > run.ammo) setCount(run.ammo);
 }
 
 function setCount(n) {
-    const max = state.mission ? Math.max(1, state.mission.ammo) : CFG.MAX_SALVO;
+    const lim = missileType(state.mtype).maxSalvo || CFG.MAX_SALVO;
+    const max = Math.min(lim, state.mission ? Math.max(1, state.mission.ammo) : CFG.MAX_SALVO);
     state.count = clamp(n, 1, Math.min(CFG.MAX_SALVO, max));
     $('countLbl').textContent = state.count;
+}
+
+function setType(id) {
+    state.mtype = missileType(id).id;
+    localStorage.setItem('balistik.mtype', state.mtype);
+    W.weapons.set(state.mtype, state.yieldKt);
+    setCount(state.count);
+    syncBatteryFocus();
+}
+// the launchers that carry the selected type stand out in the status panel
+function syncBatteryFocus() { state.focusFam = missileType(state.mtype).launcher; }
+
+// weather: atmosphere, wind and visibility (persists between visits)
+const _wind = { x: 0, y: 0, z: 0 };
+function setWx(id) {
+    setWeather(id);
+    localStorage.setItem('balistik.wx', ENV.id);
+    $('wxChip').textContent = ENV.w.name;
+}
+function windText(h) {
+    // mean wind at height h (averaged over a few samples so the readout is not jittering with gusts)
+    let x = 0, z = 0;
+    for (let i = 0; i < 4; i++) { windAt(h, state.elapsed - i * 0.7, _wind, 0, 0); x += _wind.x / 4; z += _wind.z / 4; }
+    const sp = Math.hypot(x, z), from = (Math.atan2(-x, z) * 180 / Math.PI + 360) % 360;
+    return [sp, from];
 }
 
 function setTime(i) {
@@ -256,8 +381,21 @@ function bindUI() {
     $('btn-minus').addEventListener('click', () => { setCount(state.count - 1); playUIClick(); });
     $('btn-plus').addEventListener('click', () => { setCount(state.count + 1); playUIClick(); });
     bindMissionUI();
+    W.weapons = new WeaponPanel($('wpn-box'), (id) => { setType(id); playUIClick(1200); toast(`RUDAL · ${missileType(id).name}`); },
+        (y) => { state.yieldKt = y; localStorage.setItem('balistik.yield', y); W.weapons.set(state.mtype, y); playUIClick(900); toast(`DAYA LEDAK · ${y} kt`); });
+    // compact HUD: the status panel folds to a few lines, the map folds to its header, H hides
+    // everything; while a round flies under a cinematic camera the panels fade back
+    const fold = (el, key, on) => { el.classList.toggle('folded', on); localStorage.setItem(key, on ? '1' : '0'); };
+    fold($('hud-tl'), 'balistik.fold.tl', localStorage.getItem('balistik.fold.tl') !== '0');
+    fold($('map-panel'), 'balistik.fold.map', localStorage.getItem('balistik.fold.map') === '1');
+    $('hud-tl').querySelector('.brand').addEventListener('click', () => { fold($('hud-tl'), 'balistik.fold.tl', !$('hud-tl').classList.contains('folded')); playUIClick(); });
+    $('btn-mapfold').addEventListener('click', (e) => { e.stopPropagation(); fold($('map-panel'), 'balistik.fold.map', !$('map-panel').classList.contains('folded')); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
+    setType(state.mtype);
     $('btn-cam').addEventListener('click', () => { W.rig.cycle(); syncCamLabel(); playUIClick(); });
     $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
+    const cycleWx = () => { setWx(WEATHER_ORDER[(WEATHER_ORDER.indexOf(ENV.id) + 1) % WEATHER_ORDER.length]); toast(`CUACA · ${ENV.w.name} · ${ENV.w.T}°C · ANGIN ${ENV.w.wind} m/s`); };
+    $('btn-wx').addEventListener('click', () => { cycleWx(); playUIClick(); });
+    setWx(ENV.id);
     $('btn-q').addEventListener('click', () => { const i = QUALITY_NAMES.indexOf(Q.name); setQuality(QUALITY_NAMES[(i + 1) % QUALITY_NAMES.length]); });
     $('btn-aud').addEventListener('click', () => {
         const list = audioLayouts(), cur = getAudioLayout();
@@ -277,18 +415,36 @@ function bindUI() {
     $('map-panel').addEventListener('pointerdown', () => setMore(false));
     $('btn-map').addEventListener('click', () => { $('map-panel').classList.toggle('open'); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
     $('tgt-info').addEventListener('click', () => { if (isTouch) { $('map-panel').classList.add('open'); requestAnimationFrame(() => W.map.resize()); } });
+    // touch buttons for the soldier
+    const hold = (id, code) => {
+        const b = $(id), up = () => { W.rig.keys[code] = false; };
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); W.rig.keys[code] = true; });
+        b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+    };
+    hold('pl-jump', 'Space'); hold('pl-crouch', 'KeyZ');
+    $('pl-dead').addEventListener('click', () => { if (!W.player.alive) spawnPlayer(W.player.postIdx); });
     window.addEventListener('keydown', (e) => {
         if (e.repeat) return;
         if (e.code === 'Escape') { if (!$('mission-ui').hidden && state.inGame) closeMenu(); else if (state.inGame) openList(); return; }
         if (!$('mission-ui').hidden) return;
-        if (e.code === 'KeyF' || e.code === 'Space') fire();
+        if (e.code === 'KeyF' || (e.code === 'Space' && W.rig.mode !== 'PLAYER')) fire();
         if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
+        if (e.code === 'KeyH') { document.body.classList.toggle('hud-off'); toast(document.body.classList.contains('hud-off') ? 'HUD DISEMBUNYIKAN · H' : 'HUD TAMPIL'); }
+        if (e.code === 'KeyN') { setWx(WEATHER_ORDER[(WEATHER_ORDER.indexOf(ENV.id) + 1) % WEATHER_ORDER.length]); toast(`CUACA · ${ENV.w.name} · ${ENV.w.T}°C · ANGIN ${ENV.w.wind} m/s`); }
+        if (e.code === 'KeyR') { setType(TYPE_ORDER[(TYPE_ORDER.indexOf(state.mtype) + 1) % TYPE_ORDER.length]); toast(`RUDAL · ${missileType(state.mtype).name}`); }
         if (e.code === 'KeyM') $('map-panel').classList.toggle('open');
         if (e.code === 'Digit1') { W.rig.setMode('FREE'); syncCamLabel(); }
         if (e.code === 'Digit2') { W.rig.setMode('FOLLOW'); syncCamLabel(); }
         if (e.code === 'Digit3') { W.rig.setMode('TEL'); syncCamLabel(); }
         if (e.code === 'Digit4') { W.rig.setMode('TARGET'); syncCamLabel(); }
+        if (e.code === 'Digit6' || e.code === 'KeyP') { W.rig.setMode('PLAYER'); syncCamLabel(); }
+        if (W.rig.mode === 'PLAYER') {
+            if (e.code === 'KeyB') { W.player.thirdPerson = !W.player.thirdPerson; toast(W.player.thirdPerson ? 'KAMERA · ORANG KETIGA' : 'KAMERA · ORANG PERTAMA'); }
+            if (e.code === 'KeyX') { W.player.knock(new THREE.Vector3(Math.sin(W.rig.yaw) * 3, 2, Math.cos(W.rig.yaw) * 3)); }
+            if (e.code === 'KeyG') { spawnPlayer((W.player.postIdx + 1) % 3); }
+            if (e.code === 'Enter' && !W.player.alive) spawnPlayer(W.player.postIdx);
+        }
         if (e.code === 'Digit5' || e.code === 'KeyV') { W.rig.setMode(W.rig.mode === 'FPV' && e.code === 'KeyV' ? 'FOLLOW' : 'FPV'); syncCamLabel(); }
     });
     setTime(0);
@@ -299,13 +455,21 @@ let hudT = 0;
 function updateHUD(force) {
     const h = state.time * 24, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
     $('timeLbl').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-    $('battery').innerHTML = W.battery.tels.map(t => {
+    const bh = W.battery.tels.map(t => {
         const cls = t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy';
-        return `<div class="row"><span class="k">${t.name}</span><span class="${cls}">${t.statusText}${t.queue.length ? ' · ' + t.queue.length : ''}</span></div>`;
+        const typ = t.family === 'TEL' ? (t.missile ? missileType(t.missile.spec.id).short : '—') : missileType(t.type).short;
+        return `<div class="row ${t.family === state.focusFam ? 'focus' : 'dim'}"><span class="k">${t.name}<em>${typ}</em></span><span class="${cls}">${t.statusText}${t.queue.length ? ' · ' + t.queue.length : ''}</span></div>`;
     }).join('');
+    if ($('battery').innerHTML !== bh) $('battery').innerHTML = bh;
+    W.weapons.update(W.battery);
+    document.body.classList.toggle('cine', (W.missiles.flying.length > 0 || W.nukes.active > 0) && (W.rig.mode === 'FOLLOW' || W.rig.mode === 'FPV' || W.rig.mode === 'TARGET'));
+    const wtxt = `${ENV.w.name} · ${ENV.w.T}°C · ${ENV.w.p} hPa · ρ ${(ENV.rhoRatio * 1.225).toFixed(3)}`;
+    if ($('wxLbl').textContent !== wtxt) $('wxLbl').textContent = wtxt;
+    const [s0, d0] = windText(10), [s1, d1] = windText(700);
+    $('windLbl').textContent = `${s0.toFixed(1)} m/s ↓${d0.toFixed(0).padStart(3, '0')}° · ATAS ${s1.toFixed(0)} m/s ↓${d1.toFixed(0).padStart(3, '0')}°`;
     // phones: one compact launcher row (a square per TEL) instead of three status lines
     const ready = W.battery.tels.filter(t => t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL').length;
-    $('telDots').innerHTML = W.battery.tels.map(t => `<i class="${t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy'}"></i>`).join('') + `<b>${ready}/${W.battery.tels.length} SIAP</b>`;
+    $('telDots').innerHTML = W.battery.tels.map(t => `<i class="${t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy'}${t.family === state.focusFam ? '' : ' dim'}"></i>`).join('') + `<b>${ready}/${W.battery.tels.length} SIAP</b>`;
     const st = W.targets.stats; $('killLbl').textContent = `${st.destroyed}/${st.total}`;
     updateMissionHUD();
     // telemetry always sits under the status panel, whose height changes with the mission
@@ -318,21 +482,29 @@ function updateHUD(force) {
     const tele = $('telemetry');
     if (m) {
         tele.hidden = false;
-        const names = { IGNITION: 'PENGAPIAN', BOOST: 'FASE DORONG', COAST: 'MELUNCUR', RV: 'PEMISAHAN · RV', REENTRY: 'RE-ENTRY', TERMINAL: 'FASE TERMINAL' };
+        const names = { IGNITION: 'PENGAPIAN', BOOST: 'FASE DORONG', COAST: 'MELUNCUR', RV: m.spec.unitary ? 'BALISTIK · TERPANDU' : 'PEMISAHAN · RV', REENTRY: 'RE-ENTRY', TERMINAL: 'FASE TERMINAL', CRUISE: 'JELAJAH', GLIDE: 'LUNCUR HIPERSONIK' };
         const maxQ = m.phase === 'BOOST' && m.maxQAt > 0 && m.q < m.maxQ * 0.97 && m.age - m.maxQAt < 2.5;
-        $('tPhase').textContent = maxQ ? 'MAX-Q · ' + (names[m.phase] || m.phase) : (names[m.phase] || m.phase);
-        $('tId').textContent = `#${m.id}`;
+        const pn = m.label || names[m.phase] || m.phase;
+        $('tPhase').textContent = maxQ ? 'MAX-Q · ' + pn : pn;
+        $('tId').textContent = `#${m.id} · ${m.spec.short}`;
         const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
-        $('tAlt').textContent = (agl * CFG.DISPLAY_SCALE / 1000).toFixed(1);
+        // a cruise missile flies at real (uncompressed) heights: show metres
+        const cru = m.spec.kind === 'cruise';
+        $('tAlt').textContent = cru ? Math.max(0, agl).toFixed(0) : (agl * CFG.DISPLAY_SCALE / 1000).toFixed(1);
+        $('tAlt').nextElementSibling.textContent = cru ? 'm' : 'km';
         $('tSpd').textContent = m.mach.toFixed(1);
         $('tQ').textContent = m.q.toFixed(0);
         $('tG').textContent = m.gLoad.toFixed(1);
         $('tAoa').textContent = `g · ${(m.aoa * 57.3).toFixed(1)}°`;
         $('tMass').textContent = `MASSA ${(m.mass / 1000).toFixed(2)} t`;
-        $('tThr').textContent = m.thrustN > 0 ? `DORONG ${(m.thrustN / 1000).toFixed(0)} kN` : (m.phase === 'COAST' ? 'MESIN PADAM' : 'BALISTIK');
-        $('tRng').textContent = (Math.hypot(m.target.x - m.pos.x, m.target.z - m.pos.z) * CFG.DISPLAY_SCALE / 1000).toFixed(0);
+        $('tThr').textContent = m.spec.kind === 'cruise' && m.phase !== 'BOOST' ? `TURBOJET ${(m.thrustN / 1000).toFixed(1)} kN`
+            : m.thrustN > 0 ? `DORONG ${(m.thrustN / 1000).toFixed(0)} kN` : (m.phase === 'COAST' ? 'MESIN PADAM' : 'BALISTIK');
+        const gT = m.goal || m.target;
+        $('tRng').textContent = (Math.hypot(gT.x - m.pos.x, gT.z - m.pos.z) * CFG.DISPLAY_SCALE / 1000).toFixed(0);
         $('tTof').textContent = m.age.toFixed(1);
         $('tHeat').style.width = `${clamp(m.heat / 1.6, 0, 1) * 100}%`;
+        // no re-entry heating on an air-breathing cruise missile
+        for (const el of [$('tHeat').parentElement, $('tHeat').parentElement.nextElementSibling]) if (el) el.hidden = m.spec.kind === 'cruise';
     } else tele.hidden = true;
     updateFpvOverlay();
 }
@@ -406,7 +578,7 @@ function updateMission() {
     const run = state.mission;
     if (!run) return;
     const before = run.status;
-    run.update({ now: state.elapsed, inFlight: W.missiles.flying.length, queued: W.battery.queued, lastImpactT: state.lastImpact ? state.lastImpact.t : null });
+    run.update({ now: state.elapsed, inFlight: W.missiles.flying.length + W.subs.active + W.nukes.active, queued: W.battery.queued, lastImpactT: state.lastImpact ? state.lastImpact.t : null });
     updateHints();
     if (before === 'RUNNING' && run.status !== 'RUNNING') {
         $('btn-fire').disabled = true;
@@ -546,6 +718,7 @@ function loop() {
 function simulate(dt) {
     state.elapsed += dt;
     const t = state.elapsed;
+    ENV.now = t;
 
     // time of day: ease toward the selected preset
     if (state.timeTarget !== null) {
@@ -572,7 +745,7 @@ function simulate(dt) {
     // launcher countdown pips in the last three seconds of erection
     for (const tel of W.battery.tels) {
         if (tel.state === 'ERECT') {
-            const k = Math.ceil(6 - tel.t);
+            const k = Math.ceil(tel.erectDur - tel.t);
             if (k >= 1 && k <= 3 && tel._pipK !== k) { tel._pipK = k; playCountdownPip(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z); }
         } else tel._pipK = null;
     }
@@ -580,7 +753,13 @@ function simulate(dt) {
     // impact, double sonic crack as it enters the terminal dive
     for (const m of W.missiles.list) {
         if (!m.alive) continue;
-        const re = m.phase === 'REENTRY' || m.phase === 'TERMINAL';
+        if (m.spec.kind === 'cruise') {
+            // turbojet whine once the booster drops away
+            if (m.phase !== 'BOOST' && m.phase !== 'IGNITION' && !m.jet) m.jet = startTurbojet(m.pos.x, m.pos.y, m.pos.z);
+            if (m.jet) m.jet.update(m.pos, 0.8 + 0.45 * m.throttle * m.spool);
+            continue;
+        }
+        const re = m.phase === 'REENTRY' || m.phase === 'TERMINAL' || m.phase === 'GLIDE';
         if (re && !m.incoming && m.heat > 0.05) m.incoming = startIncoming(m.pos.x, m.pos.y, m.pos.z);
         if (m.incoming) m.incoming.update(m.pos, m.heat);
         if (m.phase === 'TERMINAL') {
@@ -593,7 +772,10 @@ function simulate(dt) {
     }
     setAmbient(W.sky.nightness, clamp(W.rig.shake, 0, 1));
     W.missiles.update(dt, t, hooks);
-    for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.phase !== 'COAST' && m.thrusting) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
+    for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.rocketBurning) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
+    W.subs.update(dt, t);
+    W.nukes.update(dt);
+    W.rain.update(dt, t, camera, W.sky.dayness);
     W.explosions.update(dt, t);
     W.debris.update(dt);
     W.targets.update(dt, t, night);
@@ -610,7 +792,13 @@ function simulate(dt) {
 
     const padTel = W.battery.tels.find(x => x.missile);
     for (const m of W.missiles.list) m.camRide = W.rig.fpv.active && W.rig.fpv.missile === m && W.rig.fpv.kind === 'BODY';
+    // the soldier lives in the world whichever camera is active, and is thrown around by any blast
+    const inPl = W.rig.mode === 'PLAYER';
+    if (inPl && !W.player.spawned) spawnPlayer(0);
+    W.player.update(dt, t, { keys: inPl ? W.rig.keys : null, move: inPl ? W.rig.move : null, yaw: inPl ? W.rig.yaw : W.player.yaw, pitch: inPl ? W.rig.pitch : 0, fp: inPl && !W.player.thirdPerson });
+    document.body.classList.toggle('pl-on', inPl);
     W.rig.update(dt, t, {
+        player: W.player,
         batteryCenter: W.batteryCenter, target: state.target, lastImpact: state.lastImpact,
         trackMissile: state.track && state.track.alive ? state.track : null,
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
@@ -633,6 +821,8 @@ function simulate(dt) {
         W.map.draw(0.1, {
             battery: W.batteryCenter, compounds: W.targets.compounds, missiles: W.missiles.flying, impacts: W.explosions.mapMarks,
             target: state.target, tels: W.battery.tels.map(t => t.worldPos), cam: camera.position, mission: state.mission,
+            nukes: W.nukes.list.map(n => ({ x: n.p.x, z: n.p.z, info: n.info, t: n.t, front: Math.sqrt(Math.max(0, n.shock.radius() ** 2 - n.hob ** 2)) })),
+            nukePreview: missileType(state.mtype).nuclear && state.target ? { x: state.target.x, z: state.target.z, info: nukeRings(state.yieldKt) } : null,
             camYaw: Math.atan2(-new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).x, -new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).z),
         });
     }

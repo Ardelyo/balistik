@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CFG, gnd, rand, clamp, lerp } from './config.js';
 import { FX } from './particles.js';
+import { ShockFront, updateGroundRings } from './blast.js';
 
 // ---------------------------------------------------------------------------------------
 // Explosion system: every detonation is built from a RECIPE (ground burst, structure hit,
@@ -29,7 +30,15 @@ const RECIPES = {
     fuel: { fire: 2.4, fireLife: 2.6, soot: [0.06, 0.055, 0.05], sootK: 1.8, dust: [0.5, 0.45, 0.38], dustK: 0.35, ejecta: 0.1, rocks: 0.15, crater: 0.15, column: 1.6, cap: 1.5, capH: 62, streamers: 5, sparks: 0.6, haze: 0.4, light: 0xff7a22, lightDur: 6.5, rolling: true },
     // vehicle: small fireball, black smoke, ammunition cooking off for a few seconds
     vehicle: { fire: 0.7, fireLife: 1.2, soot: [0.08, 0.075, 0.07], sootK: 1.2, dust: [0.55, 0.48, 0.38], dustK: 0.4, ejecta: 0.2, rocks: 0.2, crater: 0.1, column: 0.8, cap: 0, capH: 0, streamers: 6, sparks: 1.4, haze: 0.3, light: 0xff8a3a, lightDur: 2.5, cookoff: true },
+    // cluster bomblet: sharp small burst, sparks and a dust puff, no crater or mushroom
+    bomblet: { fire: 0.55, fireLife: 0.7, soot: [0.2, 0.18, 0.16], sootK: 0.5, dust: [0.62, 0.53, 0.41], dustK: 0.6, ejecta: 0.5, rocks: 0.3, crater: 0, column: 0, cap: 0, capH: 0, streamers: 2, sparks: 1.4, haze: 0.2, light: 0xffa050, lightDur: 0.7 },
     // spent booster crash: residual hypergolic propellant → orange-brown nitrogen dioxide cloud
+    // fuel-air explosive: the whole aerosol cloud burns at once → a wide, long, rolling fireball,
+    // no crater, scorched area; strong negative phase (air rushing back)
+    thermobaric: { fire: 3.0, fireLife: 2.3, soot: [0.09, 0.08, 0.07], sootK: 1.4, dust: [0.6, 0.52, 0.4], dustK: 1.5, ejecta: 0.15, rocks: 0.3, crater: 0, column: 1.8, cap: 1.6, capH: 70, streamers: 2, sparks: 0.5, haze: 1.2, light: 0xff8a2a, lightDur: 3.8, rolling: true, neg: 0.4 },
+    // buried detonation of a penetrator: little flame reaches the air, a heaving eruption of soil,
+    // a big crater, rocks thrown out
+    buried: { fire: 0.12, fireLife: 0.6, soot: [0.32, 0.26, 0.2], sootK: 0.6, dust: [0.42, 0.33, 0.24], dustK: 2.4, ejecta: 3.0, rocks: 3.0, crater: 2.6, column: 1.3, cap: 0.5, capH: 24, streamers: 0, sparks: 0.15, haze: 1.6, light: 0xff9a50, lightDur: 0.5, neg: 0.08 },
     booster: { fire: 0.8, fireLife: 1.4, soot: [0.45, 0.25, 0.11], sootK: 1.3, dust: [0.6, 0.5, 0.38], dustK: 0.6, ejecta: 0.4, rocks: 0.5, crater: 0.4, column: 0.9, cap: 0, capH: 0, streamers: 4, sparks: 0.8, haze: 0.4, light: 0xff9a40, lightDur: 2.2 },
 };
 
@@ -172,12 +181,17 @@ export class Explosions {
         // 6. damage
         const destroyed = targets ? targets.applyBlast(p, W, opts.direct) : [];
 
+        // physical blast wave: Rankine–Hugoniot front that pushes smoke, dust and debris outward
+        if (!opts.quiet && !opts.noShock && W >= 5) new ShockFront(p, W, { neg: R.neg !== undefined ? R.neg : 0.12 });
+
         // shock arrival → camera + sound (handled by host)
-        this.ctx.onShock && this.ctx.onShock(p, S, R.rolling ? 1.5 : 1);
+        // quiet: part of a ripple (cluster bomblets) whose sound another burst already carries
+        if (!opts.quiet) this.ctx.onShock && this.ctx.onShock(p, S, R.rolling ? 1.5 : 1, kind);
 
         this.active.push({ p: p.clone(), gy, S, t: 0, shell, R, kind, smokeT: 0, capT: 0, fireT: 0, hazed: false, onGround, popT: rand(0.4, 1.0) });
         // lingering fires and a smouldering crater
-        if (onGround) {
+        if (onGround && kind === 'bomblet') { if (Math.random() < 0.5) this.addFire(new THREE.Vector3(p.x, gy, p.z), 1.2, rand(4, 9), 0.4); }
+        else if (onGround) {
             const nFire = kind === 'fuel' ? 5 : kind === 'structure' ? 3 : Math.round(2 + S * 2);
             for (let i = 0; i < nFire; i++) this.addFire(new THREE.Vector3(p.x + rand(-5, 5) * S, gy, p.z + rand(-5, 5) * S), 2.5 * S * (R.rolling ? 1.5 : 1), rand(6, 18) * (R.rolling ? 2.5 : 1), R.rolling ? 1.2 : 0.5);
             this.smoulders.push({ p: new THREE.Vector3(p.x, gy, p.z), t: 0, dur: rand(40, 70) * Math.min(1.5, S), r: 3 * S, acc: 0, col: kind === 'fuel' ? 0.1 : 0.32 });
@@ -187,6 +201,63 @@ export class Explosions {
     }
 
     secondary(p, delay, S, kind = 'fuel') { this.pending.push({ p, delay, S, kind }); }
+
+    // Thermobaric warhead, stage 1: the burster ruptures the case and throws the fuel out into an
+    // aerosol cloud (radius ~ 2.6·m^(1/3) m for m kg of fuel); stage 2 (after `delay`) ignites it.
+    thermobaric(p, C, direct) {
+        const B = this.budget;
+        const Rc = 2.6 * Math.cbrt(C.fuel);
+        this.ctx.lights.flash(p.x, p.y, p.z, 0xfff0d0, 6e4, 140, 0.12, 'flash');
+        for (let i = 0; i < Math.round(70 * B); i++) {
+            const th = Math.random() * Math.PI * 2, ph = Math.acos(rand(-0.3, 1));
+            const sp = rand(0.5, 1.0) * Rc / 0.12;
+            FX.smoke.emit({ x: p.x, y: p.y, z: p.z,
+                vx: Math.sin(ph) * Math.cos(th) * sp, vy: Math.cos(ph) * sp * 0.6 - 10, vz: Math.sin(ph) * Math.sin(th) * sp,
+                size: 1.2, size1: Rc * rand(0.35, 0.55), grow: 0.4, life: rand(0.5, 0.9), a: 0.42,
+                r: 0.84, g: 0.82, b: 0.74, drag: 9, buoy: 0, wind: 0.4, heat: 0, cool: 1, fadeIn: 0.02 });
+        }
+        for (let i = 0; i < 16; i++) FX.spark.emit({ x: p.x, y: p.y, z: p.z, vx: rand(-40, 40), vy: rand(-20, 30), vz: rand(-40, 40), size: 0.35, size1: 0.08, life: rand(0.2, 0.5), heat: 1, cool: 2, r: 1, g: 1, b: 1, a: 1, drag: 1, wind: 0 });
+        this.pending.push({ thermo: true, p: p.clone(), delay: C.delay, Rc, C, direct });
+    }
+
+    _thermoIgnite(e) {
+        const { p, Rc, C } = e, B = this.budget;
+        // the cloud has settled toward the ground: ignite at its centre
+        const gy = gnd(p.x, p.z);
+        const c = new THREE.Vector3(p.x, Math.max(gy + Rc * 0.35, p.y - Rc * 0.3), p.z);
+        // TNT equivalence of a fuel-air explosive ≈ 3 per kg of fuel (heat of combustion with
+        // atmospheric oxygen) — but spread over the cloud, so the near-field peak is lower and
+        // the pressure lasts longer
+        this.detonate(c.clone().setY(gy + 0.5), 1.6, { kind: 'thermobaric', W: C.fuel * 3, direct: e.direct });
+        for (let i = 0; i < Math.round(110 * B); i++) {
+            const th = Math.random() * Math.PI * 2, r = Math.cbrt(Math.random()) * Rc, ph = Math.acos(rand(-0.4, 1));
+            const x = c.x + Math.sin(ph) * Math.cos(th) * r, y = Math.max(gy + 1, c.y + Math.cos(ph) * r * 0.6), z = c.z + Math.sin(ph) * Math.sin(th) * r;
+            FX.fire.emit({ x, y, z, vx: (x - c.x) * 2.5, vy: rand(4, 14), vz: (z - c.z) * 2.5,
+                size: rand(3, 6), size1: rand(9, 16), grow: 1.3, life: rand(0.9, 2.0), heat: 1, cool: 0.6, r: 1, g: 1, b: 1, a: 0.9, drag: 2.5, buoy: 14, wind: 0.2 });
+        }
+        this.ctx.terrain.paintDamage(c.x, c.z, Rc * 1.6, 1, 0.3, 0.8);
+        for (let i = 0; i < 6; i++) this.addFire(new THREE.Vector3(c.x + rand(-1, 1) * Rc, gy, c.z + rand(-1, 1) * Rc), rand(2, 4), rand(10, 25), 0.8);
+    }
+
+    // Penetrator detonating `depth` metres underground. Scaled depth λ = depth / W^(1/3) sets how
+    // much of the energy vents to the air and the crater size (optimum cratering near λ ≈ 0.5–1;
+    // beyond ≈ 2 the charge only heaves the ground: a camouflet).
+    buried(p, depth, W, S, direct) {
+        const lam = depth / Math.cbrt(W);
+        const vent = clamp(Math.exp(-1.3 * lam), 0.12, 1);
+        const craterK = lam < 0.25 ? 1 : lam < 1.4 ? 1.35 : lam < 2.2 ? 0.7 : 0.25;
+        const q = p.clone(); q.y = gnd(q.x, q.z);
+        this.detonate(q, S * craterK, { kind: 'buried', W: W * vent, direct });
+        // ground shock: soil heave and a ring of rising dust around the crater
+        const B = this.budget, r0 = 6 * S * craterK;
+        for (let i = 0; i < Math.round(40 * B); i++) {
+            const a = Math.random() * Math.PI * 2, rr = r0 * rand(0.8, 2.5);
+            const x = q.x + Math.cos(a) * rr, z = q.z + Math.sin(a) * rr;
+            FX.smoke.emit({ x, y: gnd(x, z) + 0.5, z, vx: Math.cos(a) * 6, vy: rand(3, 9), vz: Math.sin(a) * 6,
+                size: 2, size1: rand(8, 14), grow: 0.6, life: rand(8, 14), a: 0.55, r: 0.45, g: 0.37, b: 0.28, drag: 1.2, wind: 0.3, heat: 0, cool: 1, fadeIn: 0.1 });
+        }
+        return lam;
+    }
 
     addFire(p, radius, duration, intensity = 1) {
         this.fires.push({ p, r: radius, t: 0, dur: duration, k: intensity, acc: 0, lightT: 0, slot: null });
@@ -282,11 +353,12 @@ export class Explosions {
     }
 
     update(dt, t) {
+        updateGroundRings(dt);
         const { lights } = this.ctx;
         for (let i = this.pending.length - 1; i >= 0; i--) {
             const e = this.pending[i];
             e.delay -= dt;
-            if (e.delay <= 0) { this.pending.splice(i, 1); this.detonate(e.p, e.S, { kind: e.kind, W: 300 * e.S }); }
+            if (e.delay <= 0) { this.pending.splice(i, 1); if (e.fn) e.fn(); else if (e.thermo) this._thermoIgnite(e); else this.detonate(e.p, e.S, { kind: e.kind, W: 300 * e.S }); }
         }
         for (let i = this.active.length - 1; i >= 0; i--) {
             const e = this.active[i];

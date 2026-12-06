@@ -20,6 +20,52 @@ Ada dua mode permainan: **Mode Misi** (enam misi bertahap dengan sasaran, rudal 
 - **Penanda sasaran**: chevron merah di atas setiap sasaran misi yang belum hancur, dan kotak merah berkedip di peta taktis.
 - **Progres tersimpan** di browser (bintang, skor terbaik, waktu terbaik). Menu misi menjeda jam misi.
 
+### Tipe rudal dan peluncur
+Pilih tipe di panel **PERSENJATAAN** (atau tekan **R**). Peluncur yang membawa tipe itu disorot di panel baterai. Semua desain generik dan orisinal. Parameternya ada di `src/game/missileTypes.js`.
+
+| Tipe | Peluncur | Ciri | Hulu ledak |
+|---|---|---|---|
+| **KB-07 CAIR** | TEL 8×8 | Rudal balistik berbahan bakar cair: bakar panjang, kemudi *jet vane*, persiapan 6 detik | 450 kg |
+| **KB-11 PADAT** | TEL 8×8 | Rudal balistik berbahan bakar padat: bakar singkat dan keras, asap putih pekat, nosel gimbal, RV bermanuver | 360 kg |
+| **KB-11K KLASTER** | TEL 8×8 | Kepala dispenser membuka sekitar 150 m di atas sasaran dan menebar 20 bom kecil berpita. Titik buka digeser melawan angin sebesar perkiraan hanyutnya | 20 × 40 kg |
+| **HV-2 HIPERSONIK** | TEL 8×8 | Booster dengan lintasan rendah, lalu wahana luncur berbentuk baji yang terbang dengan gaya angkat (L/D 2,6), meliuk, dan menukik di akhir | 300 kg |
+| **KJ-3 JELAJAH** | Peluncur tabung (4 tabung miring) | Booster keluar dari tabung, sayap dan saluran udara membuka, lalu turbojet. Fisika 3-DOF: gaya angkat dari sudut serang, drag induksi, belok dengan memiringkan badan (*bank-to-turn*), mengikuti medan, rute memutar lewat *waypoint*, lalu *pop-up* dan menukik | 260 kg |
+| **NK-1 NUKLIR** | TEL 8×8 | Hulu ledak nuklir taktis dengan daya 0,5 / 2 / 10 kt (pilih di panel). Meledak di udara pada ketinggian burst optimum (≈ 230·W^⅓ m). Peringatan muncul bila baterai sendiri berada di dalam cincin 5 psi atau 1 psi | 0,5–10 kt |
+| **PB-9 PENEMBUS** | TEL 8×8 | Hulu ledak penembus bunker: menembus tanah dulu (persamaan Young, kedalaman bergantung kecepatan, massa, dan kekerasan tanah), lalu meledak terkubur dan membentuk kawah | 240 kg |
+| **TB-5 TERMOBARIK** | Peluncur roket | Dua tahap: awan aerosol bahan bakar disebar sekitar 7 m di atas tanah, lalu menyala setelah jeda singkat. Gelombang tekan panjang dan fase negatif kuat, sehingga merusak bangunan dari dalam | 110 kg bahan bakar |
+| **RA-300 ROKET** | Peluncur roket (8 tabung) | Roket artileri berpemandu satu badan dengan kemudi canard. Salvo beruntun tiap 0,65 detik | 90 kg |
+
+TEL otomatis mengganti rudal di erektor bila tipe yang diperintahkan berbeda.
+
+### Ledakan nuklir berbasis fisika
+Rumus mengikuti *The Effects of Nuclear Weapons* (Glasstone & Dolan) dan data Kingery–Bulmash. Semua ditampilkan di peta taktis sebagai cincin area terdampak, dengan pratinjau putus-putus sebelum tembak.
+- **Gelombang kejut** (`src/game/blast.js`): tekanan puncak dari kurva Mills, kecepatan muka gelombang dari relasi Rankine–Hugoniot, radius terhadap waktu diintegrasikan secara numerik, fase positif Friedlander, lalu fase negatif. Muka gelombang menambah kecepatan angin, sehingga asap, debu, hujan, bom kecil, dan rudal ikut terdorong.
+- **Kerusakan** terhitung per struktur saat muka gelombang tiba, bukan seketika. Durasi pulsa ikut dihitung: pulsa panjang dari daya besar memuat struktur secara kuasi-statis sehingga butuh tekanan puncak lebih kecil daripada pulsa pendek.
+- **Cincin**: bola api, 20 psi (struktur beton hancur), 5 psi (bangunan biasa runtuh), fluensi termal 8 cal/cm² (luka bakar tingkat tiga, api), 1 psi (kaca pecah).
+- **Panas**: dua denyut termal, bola api benda hitam, pembakaran dan jelaga pada target di jangkauan.
+- **Awan jamur**: tudung berputar (vorteks bola Hill), batang naik ditarik angin balik, kerucut kondensasi Wilson di udara lembap, dan dinding debu di tanah. Tinggi awan dari tabel Glasstone, hanyut terbawa angin lapisan atas.
+- Suara dan guncangan kamera tiba setelah jeda sesuai jarak ke pusat ledakan.
+
+### Efek dan suara rudal
+- **Gelombang debu di tanah**: untuk ledakan ≥ 150 kg (termasuk nuklir dan termobarik), cincin debu menyapu tanah mengikuti muka gelombang kejut yang sama dengan yang dipakai fisika (radius dan waktu dari tabel Rankine–Hugoniot). Pada ledakan udara, cincin baru mulai saat muka gelombang menyentuh tanah di jarak √(Rs² − h²).
+- **Peluncuran**: cincin debu dan percikan sisa bahan bakar saat rudal terangkat, ukurannya mengikuti panjang rudal. Motor padat juga melepas bunga api (terak dan tetesan aluminium) sepanjang bakar.
+- **Suara mesin per keluarga**: cair (dalam dan halus), padat (kasar dan berderak), luncur hipersonik, dan roket artileri (tinggi dan tajam).
+- **Gemuruh tanah**: gelombang seismik merambat sekitar 4× lebih cepat dari suara, jadi dentuman rendah tiba lebih dulu sebelum ledakan udara. Peledak penembus hampir semuanya dentuman tanah tanpa retakan, termobarik berupa "whoomph" panjang yang rendah.
+
+### Lingkungan dunia nyata (cuaca, angin, atmosfer)
+Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, PANAS, DINGIN. HUD menampilkan suhu, tekanan, densitas udara, dan angin permukaan serta angin di ketinggian. Peta taktis menampilkan mawar angin.
+- **Atmosfer**: densitas dihitung dengan hukum gas dari tekanan, suhu, dan kelembapan (suhu virtual, karena udara lembap lebih ringan). Tinggi skala bertambah saat suhu naik. Kecepatan suara mengikuti suhu (*a = √γRT*) dengan *lapse rate* standar sampai tropopause. Pada hari panas, drag lebih kecil dan gelombang ledak sampai lebih cepat.
+- **Angin**: profil logaritmik di lapisan permukaan di atas medan kasar, belokan Ekman di lapisan batas, lalu angin menguat dan berbelok ke kanan di ketinggian.
+- **Turbulensi**: pusaran beku dengan beberapa panjang gelombang yang terbawa angin, sehingga hembusan berbeda di tiap titik. Turbulensi terkuat di dekat tanah. Saat badai ada lonjakan hembusan (faktor hembusan sekitar 1,5), dan siang yang panas memunculkan termal naik.
+- **Pengaruh pada semua benda**:
+  - drag, sudut serang, dan *weathervaning* dihitung terhadap udara, bukan terhadap tanah
+  - rudal jelajah terbang *crab* (hidung menghadap ke arah angin) dan menaikkan ketinggian aman saat turbulensi
+  - bom kecil klaster, booster bekas, dan asap hanyut terbawa angin
+  - hujan badai jatuh miring mengikuti hembusan
+- **Bumi**: gravitasi dihitung dari lintang (rumus gravitasi normal WGS-84, sekitar 7° LS). Gaya Coriolis ikut dihitung dan juga masuk ke prediksi lintasan pemanduan.
+- **Motor padat** peka suhu: pada hari panas daya dorongnya lebih besar dengan waktu bakar lebih singkat, pada malam dingin sebaliknya.
+- **Visual cuaca**: tutupan awan, kabut, dan kekeruhan langit ikut berubah. Langit mendung menyembunyikan bintang dan bulan, dan badai meredupkan matahari.
+
 ### Visual
 - **Langit fisik**: langit Preetham untuk siang, senja dan fajar, peta bintang Bima Sakti asli dengan rotasi sidereal, bulan bertekstur dengan fase, cahaya bulan sebagai cahaya utama di malam hari, dan airglow di cakrawala.
 - **Fase senja ("space jellyfish")**: asap rudal di ketinggian tetap disinari matahari walau tanah sudah gelap, seperti pada foto peluncuran saat senja.
@@ -83,12 +129,23 @@ Ada dua mode permainan: **Mode Misi** (enam misi bertahap dengan sasaran, rudal 
   - Hulu ledak datang: raungan hipersonik saat re-entry, siulan yang berakhir tepat saat tumbukan, dan dentuman sonik ganda.
   - Lainnya: hitung mundur peluncur, suasana angin stereo yang lebar, dan jangkrik di malam hari.
 
-### TEL (truk peluncur)
+### Peluncur
+- **Truk peluncur tabung KJ-1** (6×6): 4 tabung miring 35°. Tutup depan terbuka saat menembak, ada semburan balik, dan isi ulang per tabung.
+- **Peluncur roket RA-1** (6×6): 8 tabung pada dudukan yang bisa berputar, menembak salvo beruntun.
 - Desain orisinal 8x8 dengan kabin terbelah, ruang mesin, spatbor, loker samping, dan kamuflase triplanar.
 - Urutan peluncuran lengkap: dongkrak turun, erector hidrolik 3 tahap menegakkan rudal, meja peluncur, penyalaan, erector turun, lalu isi ulang.
 
+### Mode PEMAIN (kamera orang pertama dengan karakter penuh)
+Tekan `6` atau `P` (atau putar chip **KAM**). Kamu menjadi prajurit yang berjalan di medan, dengan badan penuh yang terlihat saat menunduk, dan bisa melihat tubuhmu sendiri dari orang ketiga (`B`). Pos awal: 120 m dari sasaran, 400 m, atau di dekat baterai (`G` untuk ganti).
+- **Gerak**: `WASD`, `Shift` lari, `Spasi` lompat, `Z` jongkok. Di layar sentuh: joystick kiri, tombol LOMPAT dan JONGKOK. Gerak kaki memakai siklus jalan dengan IK dua tulang, kaki menapak di kontur medan, dan tubuh bertabrakan dengan bangunan.
+- **Ragdoll**: tubuh punya 16 sendi dengan fisika Verlet (batas jarak, tabrakan tanah dan bangunan, gesekan Coulomb). Hambatan udara dihitung terhadap kecepatan udara lokal, yang sudah memuat semua gelombang kejut dari `blast.js`, jadi setiap ledakan melempar tubuh sesuai impulsnya. Ledakan 450 kg pada 20 m hanya menggeser sekitar 1–2 m (pulsanya hanya ±15 ms), sedangkan nuklir 2 kt pada 400 m menjatuhkan dan menggeser sekitar 5 m.
+- **Cedera**: kecepatan udara puncak tiap pulsa, benturan ke tanah atau dinding, dan jatuh. Tumbang di atas ±14 m/s, bangun sendiri bila selamat, gugur bila HP habis (`Enter` atau ketuk untuk kembali). Kamera orang pertama menempel di kepala sehingga ikut berputar saat tumbang.
+- **Suara**: langkah kaki di pasir, benturan badan, dan dengung telinga dengan peredaman suara dunia setelah ledakan dekat.
+
 ### Antarmuka dan mobile
 - HUD bertema kaca amber: status baterai, telemetri (ketinggian, Mach, jarak, waktu terbang, indikator pemanasan re-entry), dan peta taktis dengan relief, cincin jarak, sapuan radar, dan jejak rudal.
+- **Ringkas**: panel status atas-kiri terlipat jadi dua baris (ketuk judulnya untuk membuka), peta bisa dilipat ke header-nya, dan semuanya memudar saat rudal terbang dengan kamera sinematik. Tombol `H` menyembunyikan seluruh HUD. Pilihan tersimpan di browser.
+- **Pemilih rudal ringkas**: satu bilah menampilkan tipe dan kesiapan peluncur. Ketuk untuk membuka kisi 9 tipe. Untuk rudal nuklir muncul pemilih daya ledak.
 - **Responsif**: di ponsel, peta menjadi bilah bawah yang bisa dibuka layar penuh. Tersedia tata letak potret dan lanskap, target sentuh minimal 44 px, dan dukungan *safe-area* (notch).
 - **Kontrol sentuh**: joystick virtual, geser untuk melihat, cubit untuk zoom.
 - **Kualitas grafis**: preset LOW, MEDIUM, dan HIGH (LOW otomatis di ponsel) dan resolusi adaptif untuk menjaga frame rate.
@@ -104,7 +161,11 @@ Ada dua mode permainan: **Mode Misi** (enam misi bertahap dengan sasaran, rudal 
 | Gerak kamera bebas | `W A S D`, `Q`/`E` naik turun, `Shift` cepat | Joystick kiri |
 | Arah pandang / zoom | Seret mouse / scroll | Geser / cubit |
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
+| Cuaca | `N` | Chip **CUACA** |
+| Tipe rudal | `R` | Panel **PERSENJATAAN** |
+| Mode pemain | `6` / `P` (di dalamnya: `B` pandang badan, `X` lemas, `G` ganti pos, `Z` jongkok, `Enter` bangkit) | Chip **KAM** |
 | Peta | `M` | Tombol peta |
+| Sembunyikan / tampilkan HUD | `H` | (belum ada) |
 | Output audio (binaural, stereo, 5.1, 7.1) | Chip **AUDIO** | Chip **AUDIO** |
 | Daftar misi / jeda | `Esc` | Chip **☰ MISI** |
 

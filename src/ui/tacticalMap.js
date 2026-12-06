@@ -1,4 +1,5 @@
-import { CFG, baseHeight, lerp } from '../game/config.js';
+import { CFG, baseHeight, lerp, windAt, ENV } from '../game/config.js';
+const _w = { x: 0, y: 0, z: 0 };
 import { audibleRange, LEVELS } from '../engine/audio.js';
 
 // Tactical map: hill-shaded relief, compounds, battery, live tracks, impacts.
@@ -92,6 +93,53 @@ export class TacticalMap {
                 else { g.strokeStyle = g.fillStyle; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(x - 2 * k, y - 2 * k); g.lineTo(x + 2 * k, y + 2 * k); g.moveTo(x + 2 * k, y - 2 * k); g.lineTo(x - 2 * k, y + 2 * k); g.stroke(); }
             }
         }
+        // wind rose (top right): surface wind solid, wind aloft dashed; arrows point downwind
+        {
+            const cx = S - 22 * k, cy = 22 * k, R = 15 * k;
+            g.strokeStyle = 'rgba(255,176,64,0.35)'; g.lineWidth = 1 * k;
+            g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+            g.fillStyle = 'rgba(255,176,64,0.6)'; g.font = `${5.5 * k}px ui-monospace, monospace`; g.textAlign = 'center';
+            g.fillText('U', cx, cy - R - 2 * k);
+            for (const [hh, dash, col] of [[10, [], '255,220,150'], [700, [2 * k, 2 * k], '140,200,255']]) {
+                windAt(hh, state.time || 0, _w, 0, 0);
+                const sp = Math.hypot(_w.x, _w.z); if (sp < 0.05) continue;
+                const L = Math.min(1, sp / 25) * R * 0.95 + 3 * k, ux = _w.x / sp, uz = _w.z / sp;
+                g.strokeStyle = `rgba(${col},0.9)`; g.setLineDash(dash); g.lineWidth = 1.4 * k;
+                g.beginPath(); g.moveTo(cx - ux * L * 0.5, cy - uz * L * 0.5); g.lineTo(cx + ux * L * 0.5, cy + uz * L * 0.5); g.stroke();
+                g.setLineDash([]);
+                const hx = cx + ux * L * 0.5, hy = cy + uz * L * 0.5;
+                g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx - ux * 4 * k - uz * 2.5 * k, hy - uz * 4 * k + ux * 2.5 * k); g.lineTo(hx - ux * 4 * k + uz * 2.5 * k, hy - uz * 4 * k - ux * 2.5 * k); g.closePath();
+                g.fillStyle = `rgba(${col},0.9)`; g.fill();
+            }
+            windAt(10, state.time || 0, _w, 0, 0);
+            g.fillStyle = 'rgba(255,220,150,0.85)';
+            g.fillText(`${Math.hypot(_w.x, _w.z).toFixed(0)} m/s`, cx, cy + R + 7 * k);
+            g.textAlign = 'left';
+        }
+        // nuclear effect rings: preview around the selected aim point, live rings around a burst
+        // (the shock front's ground position is drawn as it runs outward)
+        const ringSet = (o, live) => {
+            const [nx, ny] = this.w2m(o.x, o.z);
+            g.font = `${5.5 * k}px ui-monospace, monospace`;
+            for (const rg of o.info.rings) {
+                const r = rg.r / CFG.MAP_WORLD * S; if (r < 1) continue;
+                g.setLineDash(live ? [] : [3 * k, 3 * k]); g.lineWidth = (live ? 1.3 : 1) * k;
+                g.strokeStyle = `rgba(${rg.col},${live ? 0.85 : 0.6})`;
+                g.fillStyle = `rgba(${rg.col},${live ? 0.07 : 0.035})`;
+                g.beginPath(); g.arc(nx, ny, r, 0, Math.PI * 2); g.fill(); g.stroke();
+                g.fillStyle = `rgba(${rg.col},0.9)`;
+                g.fillText(rg.kPa ? `${(rg.kPa / 6.895).toFixed(0)} psi` : 'TERMAL', nx + r * 0.71 + 2, ny - r * 0.71);
+            }
+            g.setLineDash([]);
+            const fr = o.info.fireball / CFG.MAP_WORLD * S;
+            g.fillStyle = 'rgba(255,240,200,0.8)'; g.beginPath(); g.arc(nx, ny, Math.max(1.5 * k, fr), 0, Math.PI * 2); g.fill();
+            if (live && o.front > 0 && o.front < o.info.rings[3].r * 1.5) {
+                g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2 * k;
+                g.beginPath(); g.arc(nx, ny, o.front / CFG.MAP_WORLD * S, 0, Math.PI * 2); g.stroke();
+            }
+        };
+        if (state.nukePreview) ringSet(state.nukePreview, false);
+        for (const n of state.nukes || []) ringSet(n, true);
         // missile tracks
         const live = new Set();
         for (const m of state.missiles) {

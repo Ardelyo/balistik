@@ -22,6 +22,12 @@ import { FX } from './particles.js';
 // ---------------------------------------------------------------------------------------
 
 const FLOOR_H = 3.3;
+// dynamic load factor of an elastic structure (natural period ~60 ms) under a triangular pulse of
+// duration td: ≈ 2 for a long (quasi-static) load, small for a short impulse. Normalised to the
+// ~15 ms pulse of the 450 kg warheads the strengths below were set for.
+const T_STRUCT = 0.06;
+function dlf(td) { return 2 * (1 - Math.exp(-2.2 * td / T_STRUCT)); }
+const DLF_REF = dlf(0.0145);
 const STRENGTH = { cell: 165, hangar: 45, tank: 60, vehicle: 45, radar: 30 }; // kPa
 
 function buildingMat() {
@@ -487,13 +493,25 @@ export class Targets {
 
     // ---------------------------------------------------------------- damage
     // W in kg TNT-equivalent
-    applyBlast(p, W, direct) {
+    // filter (optional): only these structures (the nuclear damage wave applies the blast to each
+    // structure as the shock front reaches it)
+    applyBlast(p, W, direct, filter) {
         const destroyed = [];
+        // beyond ~2 kPa (Z ≈ 60) nothing structural happens
+        const reach = Math.max(400, 60 * Math.cbrt(W));
         for (const s of this.structures) {
             if (!s.alive && !s.B) continue;
+            if (filter && !filter(s)) continue;
             const d = direct && direct.structure === s ? 0 : s.box.distanceToPoint(p);
-            if (d > 400) continue;
-            const ps = overpressure(Math.max(0.5, d), W);
+            if (d > reach) continue;
+            // structural response to the pulse: a long positive phase (large yield) loads a
+            // structure quasi-statically and needs far less peak pressure than a short impulsive
+            // one; long waves also wrap around a building, so its walls shield each other less
+            const Z = Math.max(0.5, d) / Math.cbrt(W);
+            const td = 0.0012 * Math.cbrt(W) * Math.sqrt(Math.max(0.5, Z));
+            this.loadK = dlf(td) / DLF_REF;
+            this.shieldBase = 0.42 + 0.5 * clamp((343 * td - 6) / 60, 0, 1);
+            const ps = overpressure(Math.max(0.5, d), W) * this.loadK;
             let killed = false;
             if (s.type === 'building') killed = this._blastBuilding(s, p, W, direct && direct.structure === s);
             else if (s.type === 'hangar') killed = this._blastHangar(s, p, W);
@@ -523,7 +541,7 @@ export class Targets {
             this.cellCenter(B, ix, iy, iz, c).applyMatrix4(B.grp.matrixWorld);
             cl.copy(c).applyMatrix4(_inv);
             const d = Math.max(0.5, c.distanceTo(p) - Math.min(B.cw, B.cd) * 0.45);
-            const ps = overpressure(d, W) * Math.pow(0.42, this._shielding(B, snap, pl, cl, i, hitCell));
+            const ps = overpressure(d, W) * (this.loadK || 1) * Math.pow(this.shieldBase || 0.42, this._shielding(B, snap, pl, cl, i, hitCell));
             if (ps > 3 && B.win[i] > 0) { B.win[i] = 0; changed = true; if (ps < 40 && Math.random() < 0.25) this._glass(c, p); }
             if (i === hitCell || ps > STRENGTH.cell) {
                 this._killCell(B, ix, iy, iz, p, ps, false);
@@ -656,7 +674,7 @@ export class Targets {
         for (const sg of H.segs) {
             if (!sg.alive) continue;
             sg.g.getWorldPosition(c); c.y += H.R * 0.5;
-            const ps = overpressure(Math.max(0.5, c.distanceTo(p) - H.R * 0.6), W);
+            const ps = overpressure(Math.max(0.5, c.distanceTo(p) - H.R * 0.6), W) * (this.loadK || 1);
             if (ps > STRENGTH.hangar) {
                 sg.alive = false; sg.g.visible = false; killed++;
                 const away = new THREE.Vector3(), scl = new THREE.Vector3(), pos = new THREE.Vector3();
