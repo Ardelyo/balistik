@@ -23,6 +23,7 @@ import { CameraRig } from './ui/controls.js';
 import { TacticalMap } from './ui/tacticalMap.js';
 import { WarRun, WAR, loadWarBest } from './game/war.js';
 import { Props } from './game/props.js';
+import { laserWeather } from './game/warplus.js';
 import { MISSIONS, MissionRun, ObjectiveMarkers, loadProgress, isUnlocked, totalStars, fmtTime, objectiveLabel, TYPE_NAME } from './game/missions.js';
 
 const $ = (id) => document.getElementById(id);
@@ -130,6 +131,7 @@ function startWar() {
         scene, targets: W.targets, explosions: W.explosions, lights: W.lights, missiles: W.missiles, battery: W.battery, Q,
         now: () => state.elapsed,
         onEnemyLaunch: launchEnemy,
+        onShock: (p, S) => onShock(p, S),
     });
     state.war = war; resultShown = false;
     // fortifications: sandbag walls on the threat side (north) of every defended position, fuel drums
@@ -151,7 +153,7 @@ function startWar() {
     state.time = TOD[0].t; state.envT = -1; setTime(0); state.timeTarget = null;
     state.target = null; $('tgtLbl').textContent = 'BELUM DIPILIH'; $('btn-fire').disabled = false;
     setCount(1);
-    $('whud').hidden = false; $('mhud').hidden = true; $('killRow').hidden = true; $('war-def').hidden = false;
+    $('whud').hidden = false; $('mhud').hidden = true; $('killRow').hidden = true; $('war-def').hidden = false; $('war-def2').hidden = false;
     $('menuLbl').textContent = 'PERANG';
     setAuto(true);
     warUI.beeped = 0; warUI.evT = 0; warUI.step = 0;
@@ -184,6 +186,31 @@ function manualIntercept() {
 }
 
 const warUI = { beeped: 0, evT: 0, step: 0, siren: -99 };
+// the extra war systems: radar switch, jammer, loitering drone, EMP
+function warAction(kind) {
+    const war = state.war;
+    if (!war || war.status !== 'RUNNING') return;
+    const P = war.plus;
+    if (kind === 'radar') { const on = P.toggleRadar(); playUIClick(on ? 900 : 400); toast(on ? 'RADAR MENYALA · PERTAHANAN AKTIF' : 'RADAR MATI · AMAN DARI PEMBURU RADAR, PERTAHANAN BUTA', !on); }
+    else if (kind === 'jam') { const on = P.toggleJammer(); if (on === null) { toast('JAMMER BELUM TERISI', true); return; } playUIClick(on ? 900 : 400); toast(on ? 'JAMMER AKTIF · DRONE BERPEMANDU SATELIT MELENCENG' : 'JAMMER MATI'); }
+    else if (kind === 'drone') {
+        if (!state.target) { toast('PILIH AREA DI PETA DULU', true); return; }
+        if (!P.launchLoiterer(state.target)) { toast('DRONE PEMBURU HABIS · TUNGGU', true); return; }
+        playUIClick(800); toast('DRONE PEMBURU DILUNCURKAN KE AREA SASARAN');
+    } else if (kind === 'emp') {
+        if (!state.target) { toast('PILIH AREA DI PETA DULU', true); return; }
+        if (!P.fireEMP(state.target)) { toast('EMP SUDAH DIPAKAI', true); return; }
+    }
+    syncWarButtons();
+}
+function syncWarButtons() {
+    const war = state.war; if (!war) return;
+    const P = war.plus;
+    $('radarLbl').textContent = P.radarOn ? 'ON' : 'OFF'; $('btn-radar').classList.toggle('on', P.radarOn); $('btn-radar').classList.toggle('off', !P.radarOn);
+    $('jamLbl').textContent = `${Math.round(P.jammer.energy * 100)}%`; $('btn-jam').classList.toggle('hot', P.jammer.on);
+    $('droneLbl').textContent = `${P.loiterers}`; $('btn-drone').disabled = P.loiterers <= 0;
+    $('empLbl').textContent = `${P.emp}`; $('btn-emp').disabled = P.emp <= 0;
+}
 function updateWarHUD() {
     const war = state.war;
     if (!war) return;
@@ -193,9 +220,15 @@ function updateWarHUD() {
         return `<div class="city${k < 0.6 ? ' low' : ''}"><span class="k">${c.name}</span><span class="bar"><i style="width:${(k * 100).toFixed(0)}%"></i></span><b>${(k * 100).toFixed(0)}%</b></div>`;
     }).join('');
     if ($('whCities').innerHTML !== ch) $('whCities').innerHTML = ch;
-    const rl = $('whRadar'); rl.textContent = war.radar.alive ? 'AKTIF' : 'HANCUR · BUTA'; rl.classList.toggle('warn', !war.radar.alive);
+    const rl = $('whRadar'); rl.textContent = !war.radar.alive ? 'HANCUR · BUTA' : war.plus.radarOn ? 'AKTIF' : 'DIMATIKAN'; rl.classList.toggle('warn', !war.radarActive);
+    $('whUpper').textContent = `${war.defense.upperReady} SIAP · CADANGAN ${war.defense.upperReserve}`;
+    const ls = war.plus.lasers, lz = $('whLaser');
+    const lw = Math.round(laserWeather() * 100);
+    lz.textContent = ls.every(l => !l.alive) ? 'HANCUR' : ls.some(l => l.over) ? 'PANAS · PENDINGINAN' : `${ls.filter(l => l.alive).length} SIAP · DAYA ${lw}%`;
+    lz.classList.toggle('warn', lw < 60 || ls.every(l => !l.alive));
+    syncWarButtons();
     const d = war.defense;
-    const sam = $('whSam'); sam.textContent = `${d.ready} SIAP · CADANGAN ${d.reserve}${d.sitesAlive < d.sites.length ? ` · ${d.sitesAlive}/${d.sites.length} SITUS` : ''}`;
+    const sam = $('whSam'); sam.textContent = `${d.ready} SIAP · CADANGAN ${d.reserve}${d.sitesAlive < 3 ? ` · ${d.sitesAlive}/3 SITUS` : ''}`;
     sam.classList.toggle('warn', d.ready === 0);
     $('whEnemy').textContent = `${war.enemyAlive}/${war.enemy.tels.length}`;
     const am = $('whAmmo'); am.textContent = war.ammo < WAR.strikeAmmo ? `${war.ammo} · +1 DALAM ${Math.ceil(WAR.strikeRegen - war.regenT)}s` : `${war.ammo}`;
@@ -206,7 +239,7 @@ function updateWarHUD() {
     if (a) {
         box.hidden = false;
         box.classList.toggle('safe', a.defended === 0 && a.radarOn);
-        $('waTitle').textContent = a.radarOn ? `⚠ ${a.n} RUDAL DATANG` : `⚠ ${a.n} RUDAL DATANG · RADAR MATI`;
+        $('waTitle').textContent = a.radarOn ? `⚠ ${a.n} ANCAMAN DATANG` : `⚠ ${a.n} ANCAMAN DATANG · ${a.radarDead ? 'RADAR HANCUR' : 'RADAR DIMATIKAN'}`;
         $('waSub').textContent = a.radarOn
             ? (a.place ? `KE ${a.place} · ${Math.max(0, a.tti).toFixed(0)} DETIK` : (a.defended ? `${Math.max(0, a.tti).toFixed(0)} DETIK` : `JATUH DI LUAR WILAYAH · ${Math.max(0, a.tti).toFixed(0)} DETIK`))
             : 'TITIK JATUH TIDAK DIKETAHUI';
@@ -533,6 +566,10 @@ function bindUI() {
     bindMissionUI();
     $('btn-auto').addEventListener('click', () => { if (!state.war) return; setAuto(!state.war.defense.auto); playUIClick(); toast(state.war.defense.auto ? 'PENCEGAT OTOMATIS' : 'PENCEGAT MANUAL · TEKAN CEGAT'); });
     $('btn-intercept').addEventListener('click', manualIntercept);
+    $('btn-radar').addEventListener('click', () => warAction('radar'));
+    $('btn-jam').addEventListener('click', () => warAction('jam'));
+    $('btn-drone').addEventListener('click', () => warAction('drone'));
+    $('btn-emp').addEventListener('click', () => warAction('emp'));
     W.weapons = new WeaponPanel($('wpn-box'), (id) => { setType(id); playUIClick(1200); toast(`RUDAL · ${missileType(id).name}`); },
         (y) => { state.yieldKt = y; localStorage.setItem('balistik.yield', y); W.weapons.set(state.mtype, y); playUIClick(900); toast(`DAYA LEDAK · ${y} kt`); });
     // compact HUD: the status panel folds to a few lines, the map folds to its header, H hides
@@ -582,6 +619,10 @@ function bindUI() {
         if (e.code === 'KeyF' || (e.code === 'Space' && W.rig.mode !== 'PLAYER')) fire();
         if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
         if (e.code === 'KeyI') manualIntercept();
+        if (e.code === 'KeyK') warAction('radar');
+        if (e.code === 'KeyJ') warAction('jam');
+        if (e.code === 'KeyU') warAction('drone');
+        if (e.code === 'KeyY') warAction('emp');
         if (e.code === 'KeyO' && state.war) { setAuto(!state.war.defense.auto); toast(state.war.defense.auto ? 'PENCEGAT OTOMATIS' : 'PENCEGAT MANUAL · TEKAN I / CEGAT'); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
         if (e.code === 'KeyH') { document.body.classList.toggle('hud-off'); toast(document.body.classList.contains('hud-off') ? 'HUD DISEMBUNYIKAN · H' : 'HUD TAMPIL'); }

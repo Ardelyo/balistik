@@ -471,6 +471,11 @@ body.hud-off #pl-hud { display: none !important; }
 #war-alert.safe b { color: var(--amber); }
 @keyframes warpulse { 50% { box-shadow: 0 0 22px rgba(255, 74, 38, .55); } }
 #war-def { display: flex; gap: 10px; padding: 0 10px 10px; }
+.war-def2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 10px 10px; }
+.war-def2 .def-btn { min-height: 40px; font-size: 11px; }
+.def-btn.hot { border-color: #ffb040; background: rgba(255, 176, 64, .2); }
+.def-btn.off { border-color: rgba(255, 80, 60, .7); background: rgba(255, 80, 60, .15); }
+.def-btn:disabled { opacity: .4; }
 .def-btn {
   flex: 1; min-height: 44px; border: 1px solid var(--line); background: rgba(125, 200, 255, .06);
   color: #cfe8ff; letter-spacing: .14em; font-size: 11px;

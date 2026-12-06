@@ -3,6 +3,7 @@ import { gnd, clamp, rand, lerp } from './config.js';
 import { Battery } from './launcher.js';
 import { AirDefense, charModel, engageable, timeToImpact, impactPoint, threatClass } from './defense.js';
 import { FX } from './particles.js';
+import { WarPlus, PLUS } from './warplus.js';
 
 // ---------------------------------------------------------------------------
 // War mode: a real-time duel. The enemy battery in the north fires the same missiles at our
@@ -68,8 +69,9 @@ export class WarRun {
         const own = targets.buildOwn(WAR.cities, WAR.base);
         this.cities = own.cities; this.base = own.base; this.radar = own.radar;
         this.cityTotal = this.cities.reduce((a, c) => a + c.structures.length, 0);
-        this.defense = new AirDefense(scene, { lights: ctx.lights, shadows: ctx.Q.shadows, sites: WAR.sams, guns: WAR.guns, reserve: WAR.interceptorReserve });
-        this.defense.radarAlive = () => this.radar.alive;
+        this.defense = new AirDefense(scene, { lights: ctx.lights, shadows: ctx.Q.shadows, sites: WAR.sams, guns: WAR.guns, reserve: WAR.interceptorReserve, upper: PLUS.upper, upperReserve: 2 });
+        this.plus = new WarPlus(this, ctx);
+        this.defense.radarAlive = () => this.radarActive;
         this.defense.defended = (p) => this.isDefended(p);
         // the enemy battery
         this.hideUsed = new Set();
@@ -113,7 +115,10 @@ export class WarRun {
     get civLost() { let n = 0; for (const c of this.cities) for (const s of c.structures) if (!s.alive) n++; return n; }
     get enemyAlive() { return this.enemy.tels.filter(t => !t.dead).length; }
     get ownAlive() { return this.ctx.battery.tels.filter(t => !t.dead).length; }
-    get threats() { return this.ctx.missiles.list.filter(m => m.alive && m.enemy); }
+    get threats() { const a = this.ctx.missiles.list.filter(m => m.alive && m.enemy); for (const t of this.plus.list) if (t.alive) a.push(t); return a; }
+    // the radar is up and emitting (the player can switch it off to hide from radar hunters)
+    get radarActive() { return this.radar.alive && this.plus.radarOn; }
+    stunned(tel) { return (tel.ai && tel.ai.stunUntil || 0) > this.time; }
 
     isDefended(p) {
         for (const c of this.cities) if (Math.hypot(p.x - c.x, p.z - c.z) < 120) return true;
@@ -121,6 +126,7 @@ export class WarRun {
         for (const t of this.ctx.battery.tels) if (!t.dead && Math.hypot(p.x - t.worldPos.x, p.z - t.worldPos.z) < 45) return true;
         for (const s of this.defense.sites) if (s.alive && Math.hypot(p.x - s.pos.x, p.z - s.pos.z) < 40) return true;
         for (const g of this.defense.guns) if (g.alive && Math.hypot(p.x - g.pos.x, p.z - g.pos.z) < 30) return true;
+        for (const L of this.plus.lasers) if (L.alive && Math.hypot(p.x - L.pos.x, p.z - L.pos.z) < 30) return true;
         return false;
     }
     // the name of whatever is near a point (for warnings)
@@ -151,6 +157,7 @@ export class WarRun {
         for (const t of this.ctx.battery.tels) hit(t, (u, pos) => this._killLauncher(u, pos, false));
         for (const s of this.defense.sites) hit(s, (u, pos) => { u.kill(); this._wreckFire(pos); this.say(`${u.name} HANCUR`, true); });
         for (const g of this.defense.guns) hit(g, (u, pos) => { u.kill(); this._wreckFire(pos); this.say(`${u.name} HANCUR`, true); });
+        this.plus.onBlast(p, hit);
     }
 
     _wreckFire(pos) {
@@ -179,12 +186,16 @@ export class WarRun {
         // fragments rain down
         for (let i = 0; i < 16; i++) FX.spark.emit({ x: m.pos.x, y: m.pos.y, z: m.pos.z, vx: m.vel.x * 0.3 + rand(-25, 25), vy: m.vel.y * 0.3 + rand(-10, 25), vz: m.vel.z * 0.3 + rand(-25, 25), size: 0.6, size1: 0.15, life: rand(1.5, 3), heat: 1, cool: 0.6, r: 1, g: 1, b: 1, a: 1, drag: 0.4, wind: 0.1, grav: 9.8 });
         this.intercepts++;
-        this.say(how === 'CIWS' ? 'CIWS MENGHANCURKAN RUDAL' : 'INTERSEPSI BERHASIL');
+        const what = m.kind === 'drone' ? 'DRONE' : m.kind === 'debris' ? 'SERPIHAN' : m.kind === 'buzz' ? 'BOM TERBANG' : 'RUDAL';
+        if (m.kind === 'drone' && this.time - (this._droneSaid || -9) < 3) return;   // swarms: do not flood the messages
+        if (m.kind === 'drone') this._droneSaid = this.time;
+        this.say(how === 'CIWS' ? `CIWS MENGHANCURKAN ${what}` : how === 'LASER' ? `LASER MEMBAKAR ${what}` : 'INTERSEPSI BERHASIL');
     }
 
     // ---------------------------------------------------------------- enemy launches and impacts
     onEnemyLaunch(tel, m) {
         m.enemy = true;
+        this.plus.tagMissile(m, this.intensity);
         this.detections = this.detections.filter(d => d.tel !== tel);
         this.detections.push({ tel, x: tel.worldPos.x, z: tel.worldPos.z, t: this.time });
         // shoot and scoot: after a while the launcher drives to a new hide
@@ -200,7 +211,7 @@ export class WarRun {
 
     // ---------------------------------------------------------------- enemy AI
     _available(tel) {
-        if (tel.dead || tel.ai.drive || tel.queue.length) return false;
+        if (tel.dead || tel.ai.drive || tel.queue.length || this.stunned(tel)) return false;
         if (tel.family === 'TEL') return tel.state === 'TRAVEL' || tel.state === 'READY_LOW' || tel.state === 'READY';
         return tel.state === 'TRAVEL' || tel.state === 'READY';
     }
@@ -211,6 +222,7 @@ export class WarRun {
         const L = [];
         const I = this.intensity;
         if (this.radar.alive) L.push({ w: 4 - I * 2, p: this.radar.center, name: 'RADAR' });
+        for (const l of this.plus.lasers) if (l.alive) L.push({ w: 1.6, p: l.pos, name: l.name });
         for (const s of this.defense.sites) if (s.alive) L.push({ w: 2.6, p: s.pos, name: s.name });
         for (const t of this.ctx.battery.tels) if (!t.dead) L.push({ w: 2.2, p: t.worldPos, name: t.name });
         for (const g of this.defense.guns) if (g.alive) L.push({ w: 0.6, p: g.pos, name: g.name });
@@ -231,7 +243,8 @@ export class WarRun {
     }
     _aim(p) {
         // circular error: a few tens of metres, doubled once their radar is gone
-        const cep = (this.enemyRadar && !this.enemyRadar.alive ? 30 : 14);
+        const blind = (this.enemyRadar && !this.enemyRadar.alive) || this.plus.enemyRadarStun > this.time;
+        const cep = blind ? 30 : 14;
         const r = cep * Math.sqrt(-2 * Math.log(Math.max(1e-6, Math.random()))) * 0.85, a = rand(0, Math.PI * 2);
         const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
         return new THREE.Vector3(x, gnd(x, z), z);
@@ -274,10 +287,12 @@ export class WarRun {
             this.enemyStock.RA -= k; fired++;
         }
         if (fired) this.strikes = (this.strikes || 0) + 1;
+        this.plus.enemyTurn(I, L, p => this._aim(p));
     }
 
     _drive(tel, dt) {
         const ai = tel.ai;
+        if (this.stunned(tel)) return;
         if (!ai.drive) {
             if (ai.scootAt === null || this.time < ai.scootAt || !this._available(tel)) return;
             if (tel.family === 'TEL' && tel.state === 'READY') return;   // still erected
@@ -314,6 +329,7 @@ export class WarRun {
     update(dt) {
         if (this.status !== 'RUNNING') {
             // the world keeps running after the end (interceptors finish, fires burn)
+            this.plus.update(dt);
             this.defense.update(dt, 0, this.threats);
             return;
         }
@@ -332,6 +348,7 @@ export class WarRun {
         if (this.radarWasAlive && !this.radar.alive) { this.radarWasAlive = false; this.say('RADAR HANCUR · PERTAHANAN BUTA', true); }
         if (this.enemyRadar && !this.enemyRadar.alive && !this.enemyRadarDown) { this.enemyRadarDown = true; this.say('RADAR MUSUH HANCUR · AKURASI MUSUH TURUN'); }
         // defence
+        this.plus.update(dt);
         const threats = this.threats;
         this.defense.update(dt, this.time, threats);
         // end conditions
@@ -358,13 +375,14 @@ export class WarRun {
     // ---------------------------------------------------------------- map overlay
     mapInfo() {
         const threats = this.threats;
-        const radarOn = this.radar.alive;
+        const radarOn = this.radarActive;
         return {
-            radarOn,
-            threats: threats.map(m => {
+            radarOn, radarDead: !this.radar.alive,
+            threats: threats.filter(m => !m.decoyKnown).map(m => {
                 const ip = impactPoint(m);
-                return { x: m.pos.x, z: m.pos.z, ix: ip.x, iz: ip.z, defended: this.isDefended(ip), tti: timeToImpact(m), cls: threatClass(m), engaged: !!(m._ad && m._ad.assigned) };
+                return { x: m.pos.x, z: m.pos.z, ix: ip.x, iz: ip.z, defended: this.isDefended(ip), tti: timeToImpact(m), cls: threatClass(m), engaged: !!(m._ad && m._ad.assigned), unknown: m.kind === 'debris' || m.kind === 'rv', jammed: !!m.jammed };
             }),
+            plus: this.plus.mapInfo(),
             rounds: this.defense.rounds.map(r => ({ x: r.pos.x, z: r.pos.z })),
             sites: this.defense.sites.map(s => ({ x: s.pos.x, z: s.pos.z, alive: s.alive, n: s.loaded, name: s.name })),
             guns: this.defense.guns.map(g => ({ x: g.pos.x, z: g.pos.z, alive: g.alive, firing: !!g.target })),
@@ -386,11 +404,11 @@ export class WarRun {
 
     // the most urgent inbound threat (for the alert banner)
     alert() {
-        const list = this.threats.filter(m => m.phase !== 'IGNITION').map(m => ({ m, tti: timeToImpact(m), ip: impactPoint(m) }));
+        const list = this.threats.filter(m => m.phase !== 'IGNITION' && !m.decoyKnown && !(m.harmless && m.kind !== 'debris')).map(m => ({ m, tti: timeToImpact(m), ip: impactPoint(m) }));
         if (!list.length) return null;
         list.sort((a, b) => a.tti - b.tti);
         const top = list[0];
-        return { n: list.length, tti: top.tti, place: this.radar.alive ? this.placeName(top.ip) : null, radarOn: this.radar.alive, defended: list.filter(x => this.isDefended(x.ip)).length };
+        return { n: list.length, tti: top.tti, place: this.radarActive ? this.placeName(top.ip) : null, radarOn: this.radarActive, radarDead: !this.radar.alive, defended: list.filter(x => this.isDefended(x.ip)).length };
     }
 }
 

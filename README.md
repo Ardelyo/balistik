@@ -161,6 +161,26 @@ Tekan `6` atau `P` (atau putar chip **KAM**). Kamu menjadi prajurit yang berjala
 - **Kontrol sentuh**: joystick virtual, geser untuk melihat, cubit untuk zoom.
 - **Kualitas grafis**: preset LOW, MEDIUM, dan HIGH (LOW otomatis di ponsel) dan resolusi adaptif untuk menjaga frame rate.
 
+
+### Senjata tambahan (Mode Perang)
+
+Ancaman musuh baru:
+- **Kawanan drone**: puluhan drone lambat dan murah. Mubazir kalau dilawan pakai pencegat; serahkan ke laser dan CIWS.
+- **Bom terbang pulsejet**: suaranya khas. Saat mesinnya mati, ia menukik dalam sunyi.
+- **Rudal pemburu radar**: mengejar radar yang menyala. Matikan radar (`K`) sebelum ia dekat, atau nyalakan jammer untuk menariknya ke jammer.
+- **Rudal yang pecah di udara**: rudal tua kadang pecah saat turun. Hanya satu bagian yang hulu ledak.
+- **Hulu ledak ganda dan umpan**: satu rudal membawa beberapa hulu ledak plus umpan. Umpan baru dikenali di ketinggian rendah, jadi pencegat otomatis bisa terbuang.
+- **Serangan dari orbit**: di akhir perang, batang logam jatuh sangat cepat dari arah **selatan**.
+
+Sistem baru untuk kita:
+- **Laser** (2 situs): murah dan hebat melawan drone, butuh waktu menyorot, lemah melawan hulu ledak balistik, dayanya turun saat hujan atau berawan, dan bisa kepanasan.
+- **Pencegat lapis atas**: menembak ancaman balistik saat masih tinggi. Stoknya sedikit.
+- **Jammer** (`J`): drone berpemandu satelit melenceng. Rudal tua tidak terpengaruh. Dayanya terbatas.
+- **Drone pemburu** (`U`, ke sasaran terpilih): berputar di atas area, lalu menyerang peluncur musuh yang ditemukannya. 3 buah, terisi ulang.
+- **EMP** (`Y`, ke sasaran terpilih): melumpuhkan peluncur musuh dan menjatuhkan drone dalam radius besar selama 30 detik. Hanya 1.
+
+Semua angka di sini dibuat untuk keseimbangan permainan, bukan data sistem sungguhan.
+
 ## Kontrol
 
 | Aksi | Desktop | Sentuh |

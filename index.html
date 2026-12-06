@@ -73,6 +73,8 @@
                 <div id="whCities"></div>
                 <div class="row"><span class="k">RADAR</span><span id="whRadar">AKTIF</span></div>
                 <div class="row"><span class="k">PENCEGAT</span><span id="whSam">0</span></div>
+                <div class="row"><span class="k">LAPIS ATAS</span><span id="whUpper">0</span></div>
+                <div class="row"><span class="k">LASER</span><span id="whLaser">SIAP</span></div>
                 <div class="row"><span class="k">PELUNCUR MUSUH</span><span id="whEnemy">0/0</span></div>
                 <div class="row"><span class="k">RUDAL SERANG</span><span id="whAmmo">0</span></div>
             </div>
@@ -149,6 +151,12 @@
             <div id="war-def" hidden>
                 <button id="btn-auto" class="def-btn on" title="Pencegat otomatis (O)">PENCEGAT · <b id="autoLbl">AUTO</b></button>
                 <button id="btn-intercept" class="def-btn fire" title="Tembak satu pencegat ke ancaman terdekat (I)">CEGAT</button>
+            </div>
+            <div id="war-def2" class="war-def2" hidden>
+                <button id="btn-radar" class="def-btn on" title="Radar nyala / mati (K). Mati = aman dari rudal pemburu radar, tapi pertahanan buta">RADAR · <b id="radarLbl">ON</b></button>
+                <button id="btn-jam" class="def-btn" title="Jammer (J): rudal & drone berpemandu satelit melenceng. Menarik rudal pemburu radar">JAMMER · <b id="jamLbl">100%</b></button>
+                <button id="btn-drone" class="def-btn" title="Drone pemburu ke sasaran terpilih (U): berputar, lalu menyerang peluncur musuh yang ditemukan">DRONE · <b id="droneLbl">3</b></button>
+                <button id="btn-emp" class="def-btn" title="EMP ke sasaran terpilih (Y): lumpuhkan peluncur musuh 30 detik. Hanya 1">EMP · <b id="empLbl">1</b></button>
             </div>
         </div>
     </div>

@@ -826,3 +826,64 @@ export function playCIWS(x, y, z, dur = 1) {
     am.connect(f); f.connect(g); g.connect(o.input);
     saw.start(t0); saw.stop(t0 + dur + 0.05); n.start(t0, Math.random()); n.stop(t0 + dur + 0.05);
 }
+
+// Small propeller drone (whiny two-stroke buzz) or an old pulsejet (a hard low rattle).
+// Returns { update(pos), stop() } like the turbojet.
+export function startBuzz(x, y, z, kind = 'drone') {
+    if (!ctx) return null;
+    const jet = kind === 'pulse';
+    const o = new AudioObject(x, y, z, { level: jet ? LEVELS.jet - 4 : LEVELS.jet - 30, lfe: jet ? 0.4 : 0, rev: 0.7 });
+    o.continuous = true;
+    const out = ctx.createGain(); out.gain.value = 0.0001; out.connect(o.input);
+    const os = ctx.createOscillator(); os.type = 'sawtooth'; os.frequency.value = jet ? 46 : 190 + Math.random() * 40;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = jet ? 900 : 2400;
+    // amplitude chop: the firing pulses of the engine
+    const am = ctx.createGain(); am.gain.value = 0.5;
+    const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = jet ? 23 : 11 + Math.random() * 4;
+    const lfoG = ctx.createGain(); lfoG.gain.value = 0.45; lfo.connect(lfoG); lfoG.connect(am.gain);
+    os.connect(lp); lp.connect(am); am.connect(out);
+    const t0 = ctx.currentTime;
+    out.gain.exponentialRampToValueAtTime(jet ? 0.9 : 0.5, t0 + 0.6);
+    os.start(t0); lfo.start(t0);
+    let stopped = false;
+    return {
+        obj: o,
+        update(pos) { if (!stopped) o.setPos(pos); },
+        stop() {
+            if (stopped) return; stopped = true;
+            const t = ctx.currentTime;
+            out.gain.setTargetAtTime(0.0001, t, jet ? 0.05 : 0.1);
+            os.stop(t + 0.6); lfo.stop(t + 0.6);
+            o.continuous = false; o.stopAt(t + 0.6);
+        },
+    };
+}
+
+// Laser emitter firing: an electric hum with a rising whine
+export function playLaser(x, y, z, dur = 1.5) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.hydraulic + 6, life: dur + 0.3, rev: 0.4 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const a = ctx.createOscillator(), b = ctx.createOscillator(), g = ctx.createGain();
+    a.type = 'sawtooth'; a.frequency.value = 120; b.type = 'sine';
+    b.frequency.setValueAtTime(900, t0); b.frequency.exponentialRampToValueAtTime(2600, t0 + dur);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+    env(g, t0, 0.05, 0.5, dur, 0.001);
+    a.connect(lp); b.connect(lp); lp.connect(g); g.connect(o.input);
+    a.start(t0); b.start(t0); a.stop(t0 + dur + 0.3); b.stop(t0 + dur + 0.3);
+}
+
+// A high electromagnetic burst: a deep thump and a crackle (heard everywhere, not positional)
+export function playEMP() {
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    const os = ctx.createOscillator(), g = ctx.createGain();
+    os.type = 'sine'; os.frequency.setValueAtTime(70, t0); os.frequency.exponentialRampToValueAtTime(22, t0 + 2.5);
+    env(g, t0, 0.01, 0.9, 2.5, 0.001);
+    os.connect(g); g.connect(bedIn); os.start(t0); os.stop(t0 + 2.7);
+    const n = noise('white', false), f = ctx.createBiquadFilter(), ng = ctx.createGain();
+    f.type = 'highpass'; f.frequency.value = 3000;
+    env(ng, t0 + 0.05, 0.01, 0.25, 1.4, 0.001);
+    n.connect(f); f.connect(ng); ng.connect(bedIn); n.start(t0, Math.random()); n.stop(t0 + 1.6);
+}

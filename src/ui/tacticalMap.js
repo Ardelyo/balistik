@@ -78,6 +78,13 @@ export class TacticalMap {
                 this._x(ix, iy, 3.2 * k, t.defended ? `rgba(255,60,40,${0.6 + 0.4 * pulse})` : 'rgba(255,200,120,0.5)', k);
                 if (t.defended) { g.fillStyle = 'rgba(255,120,100,0.95)'; g.fillText(`${Math.max(0, t.tti).toFixed(0)}s`, ix + 5 * k, iy - 3 * k); }
             }
+            // symbol by class: drones small dots, unknown objects a question mark
+            if (w.radarOn) {
+                g.fillStyle = t.unknown ? 'rgba(220,220,220,0.9)' : 'rgba(255,90,60,0.95)';
+                if (t.unknown) g.fillText('?', x - 1.5 * k, y + 2 * k);
+                else { g.beginPath(); g.arc(x, y, (t.cls === 'drone' ? 1.2 : 2) * k, 0, Math.PI * 2); g.fill(); }
+                if (t.jammed) { g.fillStyle = 'rgba(255,210,120,0.8)'; g.fillText('≈', x + 3 * k, y - 2 * k); }
+            }
             if (t.engaged) { g.strokeStyle = 'rgba(125,200,255,0.9)'; g.lineWidth = 1 * k; g.beginPath(); g.arc(x, y, 5 * k, 0, Math.PI * 2); g.stroke(); }
         }
         for (const r of w.rounds) {
@@ -97,9 +104,34 @@ export class TacticalMap {
             g.fillText(fresh ? `PELUNCUR ${Math.round(d.age)}s` : `POSISI LAMA ${Math.round(d.age)}s`, x + 7 * k, y + 2 * k);
         }
         for (const e of w.deadEnemy) { const [x, y] = this.w2m(e.x, e.z); this._x(x, y, 3.5 * k, 'rgba(40,40,40,0.95)', k); }
+        const P = w.plus;
+        if (P) {
+            for (const L of P.lasers) {
+                const [x, y] = this.w2m(L.x, L.z);
+                if (!L.alive) { this._x(x, y, 3 * k, 'rgba(255,60,40,0.9)', k); continue; }
+                g.fillStyle = L.over ? '#ffb040' : '#9fe0ff'; g.fillRect(x - 2.5 * k, y - 2.5 * k, 5 * k, 5 * k);
+                if (L.firing && L.tx !== undefined) { const [tx, ty] = this.w2m(L.tx, L.tz); g.strokeStyle = 'rgba(160,225,255,0.9)'; g.lineWidth = 1 * k; g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke(); }
+            }
+            for (const d of P.own) {
+                const [x, y] = this.w2m(d.x, d.z), [ax, ay] = this.w2m(d.ax, d.az);
+                g.strokeStyle = 'rgba(110,255,150,0.35)'; g.setLineDash([1.5 * k, 2 * k]); g.beginPath(); g.arc(ax, ay, 90 / 3000 * S * 1, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+                g.fillStyle = d.attack ? '#ffffff' : '#6dff96'; g.beginPath(); g.moveTo(x, y - 3 * k); g.lineTo(x + 2.5 * k, y + 2 * k); g.lineTo(x - 2.5 * k, y + 2 * k); g.closePath(); g.fill();
+            }
+            for (const st of P.stuns) {
+                const [x, y] = this.w2m(st.x, st.z);
+                g.strokeStyle = `rgba(190,170,255,${0.4 + 0.3 * pulse})`; g.lineWidth = 1.2 * k;
+                g.beginPath(); g.arc(x, y, st.r / 3000 * S, 0, Math.PI * 2); g.stroke();
+                g.fillStyle = 'rgba(200,185,255,0.9)'; g.fillText('EMP', x - 6 * k, y);
+            }
+            if (P.jam) {
+                const [x, y] = this.w2m(P.jam.x, P.jam.z);
+                g.strokeStyle = `rgba(255,210,120,${0.25 + 0.2 * pulse})`; g.setLineDash([3 * k, 3 * k]); g.lineWidth = 1 * k;
+                g.beginPath(); g.arc(x, y, P.jam.r / 3000 * S, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
+            }
+        }
         if (!w.radarOn) {
             g.fillStyle = 'rgba(255,60,40,0.85)'; g.font = `${7 * k}px ui-monospace, monospace`;
-            g.textAlign = 'center'; g.fillText('RADAR HANCUR · TIDAK ADA PREDIKSI', S / 2, S - 8 * k); g.textAlign = 'left';
+            g.textAlign = 'center'; g.fillText(w.radarDead ? 'RADAR HANCUR · TIDAK ADA PREDIKSI' : 'RADAR DIMATIKAN · TIDAK ADA PREDIKSI', S / 2, S - 8 * k); g.textAlign = 'left';
         }
     }
 

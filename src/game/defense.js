@@ -17,8 +17,10 @@ import { playInterceptorLaunch, playCIWS } from '../engine/audio.js';
 // optical tracking at a fraction of the kill probability and the map shows no impact prediction.
 // ---------------------------------------------------------------------------
 
-export const PK = { ballistic: 0.7, glide: 0.35, cruise: 0.85, rocket: 0.8 };
-const CIWS_HAZARD = { ballistic: 0.35, glide: 0.22, cruise: 1.1, rocket: 1.3 };
+export const PK = { ballistic: 0.7, glide: 0.35, cruise: 0.85, rocket: 0.8, drone: 0.9, buzz: 0.85, arm: 0.75, rv: 0.6, rod: 0.12, debris: 0.7 };
+const CIWS_HAZARD = { ballistic: 0.35, glide: 0.22, cruise: 1.1, rocket: 1.3, drone: 1.8, buzz: 1.4, arm: 0.9, rv: 0.3, rod: 0.05, debris: 0.35 };
+// threats the upper tier engages high above the defended area
+const UPPER_CLS = new Set(['ballistic', 'glide', 'rv', 'debris', 'rod']);
 const FUZE = 9;            // proximity fuze radius (m)
 const V_MAX = 290;         // interceptor top speed (world m/s; enemy RVs descend at ~150 m/s)
 const A_LAT = 260;         // lateral acceleration limit (m/s²)
@@ -27,6 +29,7 @@ const LIFE = 14;
 
 export function threatClass(m) {
     const s = m.spec;
+    if (s.cls) return s.cls;
     if (s.kind === 'glide') return 'glide';
     if (s.kind === 'cruise') return 'cruise';
     if (s.model === 'rocket') return 'rocket';
@@ -35,7 +38,7 @@ export function threatClass(m) {
 
 // can this round be engaged now? (not on the pad or in its boost, and on its way down)
 export function engageable(m) {
-    if (!m.alive) return false;
+    if (!m.alive || m.decoyKnown) return false;
     if (m.phase === 'IGNITION' || m.phase === 'BOOST') return false;
     if (m.spec.kind === 'cruise') return m.phase === 'CRUISE' || m.phase === 'TERMINAL';
     if (m.phase === 'GLIDE' || m.phase === 'TERMINAL') return true;
@@ -126,8 +129,10 @@ export class SamSite {
         box(this.root, M.dark, 0.3, 1.4, 0.3, -0.4, 1.9, 0.9, sh); box(this.root, M.dark, 0.3, 1.4, 0.3, -0.4, 1.9, -0.9, sh);
         scene.add(this.root);
         this.root.updateMatrixWorld(true);
-        this.capacity = 4;
-        this.loaded = 4;
+        this.upper = !!opts.upper;
+        this.capacity = opts.cap || 4;
+        this.loaded = this.capacity;
+        if (this.upper) this.tubes.forEach(t => { t.cover.material = M.steel; });
         this.reloadT = 0;
         this.cool = 0;
         this.alive = true; this.hp = 1;
@@ -146,9 +151,10 @@ export class SamSite {
         this.cool = Math.max(0, this.cool - dt);
         if (!this.alive) return;
         // reload from the shared reserve, one round at a time
-        if (this.loaded < this.capacity && defense.reserve > 0) {
+        const key = this.upper ? 'upperReserve' : 'reserve';
+        if (this.loaded < this.capacity && defense[key] > 0) {
             this.reloadT += dt;
-            if (this.reloadT > 9) { this.reloadT = 0; this.loaded++; defense.reserve--; this._syncCovers(); }
+            if (this.reloadT > (this.upper ? 16 : 9)) { this.reloadT = 0; this.loaded++; defense[key]--; this._syncCovers(); }
         } else this.reloadT = 0;
     }
     kill() { this.alive = false; this.loaded = 0; charModel(this.root); this._syncCovers(); }
@@ -183,7 +189,8 @@ export class Ciws {
 
 // ---------------------------------------------------------------- interceptor round
 class Interceptor {
-    constructor(scene, p, dir, threat, pk) {
+    constructor(scene, p, dir, threat, pk, vmax = V_MAX) {
+        this.vmax = vmax;
         const M = mats();
         this.pos = p.clone(); this.prev = p.clone();
         this.vel = dir.clone().multiplyScalar(45);
@@ -213,7 +220,9 @@ export class AirDefense {
     constructor(scene, opts) {
         this.scene = scene;
         this.lights = opts.lights;
-        this.sites = opts.sites.map(s => new SamSite(scene, s.x, s.z, s.name, opts));
+        this.sites = opts.sites.map(s => new SamSite(scene, s.x, s.z, s.name, { ...opts, upper: false }));
+        for (const u of opts.upper || []) this.sites.push(new SamSite(scene, u.x, u.z, u.name, { ...opts, upper: true, cap: 2 }));
+        this.upperReserve = opts.upperReserve ?? 2;
         this.guns = opts.guns.map(s => new Ciws(scene, s.x, s.z, s.name, opts));
         this.reserve = opts.reserve ?? 16;
         this.rounds = [];
@@ -235,16 +244,17 @@ export class AirDefense {
         scene.add(this.tracers);
     }
 
-    get ready() { return this.sites.reduce((a, s) => a + (s.alive ? s.loaded : 0), 0); }
-    get sitesAlive() { return this.sites.filter(s => s.alive).length; }
+    get ready() { return this.sites.reduce((a, s) => a + (s.alive && !s.upper ? s.loaded : 0), 0); }
+    get upperReady() { return this.sites.reduce((a, s) => a + (s.alive && s.upper ? s.loaded : 0), 0); }
+    get sitesAlive() { return this.sites.filter(s => s.alive && !s.upper).length; }
 
     // fire one interceptor at a threat from the best site (closest to the predicted impact with a
     // round in a canister and its launch cool-down elapsed)
-    engage(m) {
+    engage(m, upper = false) {
         const ip = impactPoint(m);
         let best = null, bd = Infinity;
         for (const s of this.sites) {
-            if (!s.alive || s.loaded <= 0 || s.cool > 0) continue;
+            if (!s.alive || s.loaded <= 0 || s.cool > 0 || s.upper !== upper) continue;
             const d = Math.hypot(s.pos.x - ip.x, s.pos.z - ip.z) + Math.hypot(s.pos.x - m.pos.x, s.pos.z - m.pos.z) * 0.3;
             if (d < bd) { bd = d; best = s; }
         }
@@ -252,8 +262,9 @@ export class AirDefense {
         const p = new THREE.Vector3(), dir = new THREE.Vector3();
         best.muzzle(p, dir);
         best.loaded--; best.cool = 0.7; best._syncCovers();
-        const pk = PK[threatClass(m)] * (this.radarAlive() ? 1 : 0.4);
-        const r = new Interceptor(this.scene, p, dir, m, pk);
+        const pk = (PK[threatClass(m)] ?? 0.6) * (this.radarAlive() ? 1 : 0.4) * (upper ? 0.85 : 1);
+        const r = new Interceptor(this.scene, p, dir, m, pk, upper ? 470 : V_MAX);
+        if (upper) r.upper = true;
         this.rounds.push(r);
         m._ad = m._ad || { assigned: 0 };
         m._ad.assigned++;
@@ -281,6 +292,13 @@ export class AirDefense {
             m._ad = m._ad || { assigned: 0 };
             if (m._ad.assigned >= want) continue;
             if (!this.engage(m)) break;
+        }
+        // upper tier: one shot at a ballistic-class threat while it is still high
+        for (const m of threats) {
+            if (!engageable(m) || !UPPER_CLS.has(threatClass(m)) || !this.defended(impactPoint(m))) continue;
+            const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
+            if (agl < 650 || (m._ad && m._ad.upper)) continue;
+            if (this.engage(m, true)) { m._ad.upper = 1; m._ad.assigned--; }
         }
     }
 
@@ -333,7 +351,7 @@ export class AirDefense {
                 r.vel.addScaledVector(v, thrust * dt);
             }
             r.vel.y -= 9.81 * dt * 0.3;
-            if (r.vel.length() > V_MAX) r.vel.setLength(V_MAX);
+            if (r.vel.length() > r.vmax) r.vel.setLength(r.vmax);
             r.vel.multiplyScalar(1 - 0.02 * dt);
             r.pos.addScaledVector(r.vel, dt);
             r.dir.copy(r.vel).normalize();
@@ -413,7 +431,7 @@ export class AirDefense {
             g.soundT -= dt;
             this.lights.flash(mz.x, mz.y, mz.z, 0xffc070, 3000, 60, 0.06, 'flash');
             // kill hazard
-            const hz = CIWS_HAZARD[threatClass(m)] * (this.radarAlive() ? 1 : 0.6) * clamp(1.4 - bd / g.range, 0.3, 1);
+            const hz = (CIWS_HAZARD[threatClass(m)] ?? 0.5) * (this.radarAlive() ? 1 : 0.6) * clamp(1.4 - bd / g.range, 0.3, 1);
             if (Math.random() < 1 - Math.exp(-hz * dt)) {
                 this.stats.gunKills++;
                 this._burst(m.pos.clone());
