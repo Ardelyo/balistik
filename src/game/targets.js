@@ -150,24 +150,48 @@ export class Targets {
         this._village({ x: 610, z: -330, name: 'DESA KARANGSARI' });
     }
 
-    _village(site) {
+    _village(site, half = 1, gap = 0.22) {
         const { x: cx, z: cz } = site;
         const comp = { ...site, structures: [], civilian: true };
         const rot = rand(0, Math.PI);
         const c = Math.cos(rot), sn = Math.sin(rot);
         const tints = [[1.0, 0.92, 0.78], [0.94, 0.97, 1.0], [0.9, 1.0, 0.86], [1.0, 0.86, 0.8], [1.0, 1.0, 0.92]];
         const ground = (x, z, w, d) => Math.min(gnd(x - w / 2, z - d / 2), gnd(x + w / 2, z - d / 2), gnd(x - w / 2, z + d / 2), gnd(x + w / 2, z + d / 2), gnd(x, z));
-        for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) {
-            if (Math.random() < 0.22) continue;
+        for (let gx = -half; gx <= half; gx++) for (let gz = -half; gz <= half; gz++) {
+            if (Math.random() < gap) continue;
             const lx = gx * 22 + rand(-3, 3), lz = gz * 20 + rand(-3, 3);
             const x = cx + lx * c - lz * sn, z = cz + lx * sn + lz * c;
-            const w = rand(8, 11), d = rand(7, 9), floors = Math.random() < 0.3 ? 2 : 1;
+            // a town centre gets taller blocks
+            const core = half > 1 && Math.abs(gx) + Math.abs(gz) <= 1;
+            const w = rand(8, 11) + (core ? 3 : 0), d = rand(7, 9) + (core ? 2 : 0), floors = core ? 3 : (Math.random() < 0.3 ? 2 : 1);
             const b = this._building(comp, x, ground(x, z, w + 2, d + 2) - 0.3, z, w, d, floors, rot + rand(-0.15, 0.15), tints[Math.floor(rand(0, tints.length))]);
             b.civilian = true;
+            if (site.own) b.own = true;
             comp.structures.push(b);
         }
-        this.terrain.paintDamage(cx, cz, 50, 0, 0.8, 0);
+        this.terrain.paintDamage(cx, cz, 50 * (half > 1 ? 1.6 : 1), 0, 0.8, 0);
         this.compounds.push(comp);
+        return comp;
+    }
+
+    // war mode: our own territory in the south (two towns and the air-defence base with its radar)
+    buildOwn(cities, base) {
+        const out = { cities: cities.map(c => this._village({ ...c, own: true }, 2, 0.12)), base: null, radar: null };
+        const comp = { ...base, structures: [], own: true };
+        const rot = 0.3;
+        const ground = (x, z, w, d) => Math.min(gnd(x - w / 2, z - d / 2), gnd(x + w / 2, z - d / 2), gnd(x - w / 2, z + d / 2), gnd(x + w / 2, z + d / 2), gnd(x, z));
+        for (const [lx, lz, w, d, f] of [[-30, -10, 16, 12, 2], [10, -24, 14, 10, 1], [26, 12, 18, 12, 2]]) {
+            const x = base.x + lx, z = base.z + lz;
+            const b = this._building(comp, x, ground(x, z, w + 2, d + 2) - 0.3, z, w, d, f, rot);
+            b.own = true; comp.structures.push(b);
+        }
+        const rx = base.x - 4, rz = base.z + 34;
+        const radar = this._radar(comp, rx, ground(rx, rz, 4, 4), rz);
+        radar.own = true; comp.structures.push(radar);
+        this.terrain.paintDamage(base.x, base.z, 70, 0, 1.2, 0);
+        this.compounds.push(comp);
+        out.base = comp; out.radar = radar;
+        return out;
     }
 
     _add(obj, type, opts = {}) {

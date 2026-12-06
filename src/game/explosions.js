@@ -76,8 +76,19 @@ export class Explosions {
         FX.fire.emit({ x: p.x, y: p.y + 1.5 * S, z: p.z, size: 18 * S, size1: 34 * S, life: 0.16, heat: 1, cool: 2, r: 1, g: 1, b: 1, a: 1, drag: 0, wind: 0 });
         FX.fire.emit({ x: p.x, y: p.y + 3 * S, z: p.z, size: 22 * S, size1: 30 * S, life: 0.5, heat: 0.9, cool: 2.5, r: 1, g: 1, b: 1, a: 0.6, drag: 0, wind: 0, buoy: 6 });
 
-        // 2. fireball with its soot shell
-        const nf = Math.round(42 * R.fire * Math.pow(S, 0.7) * B);
+        // 2a. pre-rendered fireball (flipbook): a main burst and two offset lobes for an
+        // irregular silhouette; it plays white flash → fire → black smoke on its own
+        if (FX.blast && kind !== 'booster') {
+            const lift = onGround ? 0.55 : 0;
+            const life = 1.5 + 1.1 * Math.sqrt(S);
+            FX.blast.emit({ x: p.x, y: p.y + 9 * S * lift + 1, z: p.z, size: 20 * S, size1: 44 * S, grow: 1.6, life, a: 1, r: 1, g: 1, b: 1, drag: 1.5, buoy: 3, wind: 0.12, fadeIn: 0.02, rotV: rand(-0.25, 0.25) });
+            for (let i = 0; i < 2; i++) {
+                const a = rand(0, Math.PI * 2), o = 7 * S;
+                FX.blast.emit({ x: p.x + Math.cos(a) * o, y: p.y + (5 + i * 6) * S * lift + 1, z: p.z + Math.sin(a) * o, size: 13 * S, size1: 30 * S, grow: 1.5, life: life * rand(0.8, 1.05), a: 0.9, r: 1, g: 0.97, b: 0.94, drag: 1.8, buoy: 3.5, wind: 0.15, fadeIn: 0.03, rotV: rand(-0.3, 0.3) });
+            }
+        }
+        // 2b. fireball particles with their soot shell (fewer now that the flipbook carries the core)
+        const nf = Math.round(42 * R.fire * Math.pow(S, 0.7) * B * (FX.blast ? 0.6 : 1));
         for (let i = 0; i < nf; i++) {
             const th = Math.random() * Math.PI * 2, ph = Math.acos(rand(onGround ? 0.05 : -1, 1));
             _v.set(Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th));
@@ -400,6 +411,8 @@ export class Explosions {
                 const gy = gnd(f.p.x + ox, f.p.z + oz);
                 const y0 = Math.max(gy, f.p.y);
                 FX.fire.emit({ x: f.p.x + ox, y: y0 + 0.3, z: f.p.z + oz, vx: rand(-0.5, 0.5), vy: rand(2, 5), vz: rand(-0.5, 0.5), size: rand(1.0, 2.5) * (0.5 + k), size1: 0.4, grow: 1, life: rand(0.5, 1.1), heat: rand(0.7, 0.95), cool: 1.2, r: 1, g: 1, b: 1, a: 0.85, drag: 1.2, buoy: 4, wind: 0.6 });
+                // a rolling tongue of pre-rendered flame now and then
+                if (FX.flame && Math.random() < 0.12 + 0.1 * k) FX.flame.emit({ x: f.p.x + ox * 0.6, y: y0 + 1 + f.r * 0.35, z: f.p.z + oz * 0.6, vx: 0, vy: rand(1, 2.5), vz: 0, size: (1.6 + f.r * 0.7) * (0.6 + k), size1: (2.6 + f.r * 1.1) * (0.6 + k), grow: 1, life: rand(0.7, 1.2), a: 0.75 * k, r: 1, g: 0.9, b: 0.8, drag: 1, buoy: 2, wind: 0.4, fadeIn: 0.15 });
                 if (Math.random() < 0.35) FX.smoke.emit({ x: f.p.x + ox, y: y0 + 2, z: f.p.z + oz, vx: 0, vy: rand(2, 5), vz: 0, size: 1.5 + f.r * 0.3, size1: 6 + f.r * 1.5, life: rand(8, 16), a: 0.5 * k, r: 0.12, g: 0.11, b: 0.1, drag: 0.8, buoy: 1.6, wind: 0.35, heat: 0.4, cool: 1.5 });
             }
             f.lightT -= dt;

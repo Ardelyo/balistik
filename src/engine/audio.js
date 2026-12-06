@@ -184,6 +184,7 @@ export function initAudio() {
         pk[i] = (b0 + b1 + b2 + b3 + b4 + b5 + r * 0.5362) * 0.11;
     }
     load('launch', 'launch.mp3'); load('explosion', 'explosion.mp3'); load('fire', 'firing.mp3');
+    load('siren', 'siren.mp3');   // air-raid siren test, Prague (Freesound #382611 by nooly, CC0)
     startAmbient();
     ctx.resume();
 }
@@ -750,4 +751,139 @@ export function setAmbient(nightness, quiet = 0) {
     const t = ctx.currentTime;
     ambient.crickets.gain.setTargetAtTime(0.006 * nightness * (1 - quiet), t, 0.8);
     ambient.wind.gain.setTargetAtTime(0.03 + 0.015 * (1 - nightness), t, 1.5);
+}
+
+// ---- war mode ------------------------------------------------------------------------------
+// Air-raid siren: a slow rising and falling wail in the diffuse bed (heard everywhere in the
+// defended area, not a point source).
+export function playSiren(dur = 7) {
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    // a real recording when it has loaded: distant, with the town's reverb
+    if (buffers.siren) {
+        const src = ctx.createBufferSource(); src.buffer = buffers.siren;
+        const g = ctx.createGain(); g.gain.value = 0.55;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200;
+        src.connect(lp); lp.connect(g); g.connect(bedIn);
+        const rs = ctx.createGain(); rs.gain.value = 0.35; g.connect(rs); rs.connect(reverbIn);
+        src.start(t0);
+        return;
+    }
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.07, t0 + 0.8); g.gain.setValueAtTime(0.07, t0 + dur - 1.2); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1900;
+    lp.connect(g); g.connect(bedIn);
+    for (const [det, type] of [[0, 'sawtooth'], [6, 'square']]) {
+        const o = ctx.createOscillator(); o.type = type; o.detune.value = det;
+        o.frequency.setValueAtTime(260, t0);
+        for (let k = 0; k < dur; k += 3.5) {
+            o.frequency.linearRampToValueAtTime(610, t0 + k + 1.6);
+            o.frequency.linearRampToValueAtTime(300, t0 + k + 3.5);
+        }
+        const og = ctx.createGain(); og.gain.value = type === 'square' ? 0.25 : 0.5;
+        o.connect(og); og.connect(lp); o.start(t0); o.stop(t0 + dur + 0.1);
+    }
+}
+
+// Radar warning: two short high beeps in the bed (new inbound track)
+export function playThreatBeep() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (const dt of [0, 0.16]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1760;
+        env(g, t + dt, 0.005, 0.045, 0.1);
+        o.connect(g); g.connect(bedIn); o.start(t + dt); o.stop(t + dt + 0.12);
+    }
+}
+
+// Interceptor leaving its canister: a hard crack and a rushing roar that fades as it climbs
+export function playInterceptorLaunch(x, y, z) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.motor - 8, life: 2.6, lfe: 0.35, rev: 1.1 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const c = noise('white', false), cf = ctx.createBiquadFilter(), cg = ctx.createGain();
+    cf.type = 'bandpass'; cf.frequency.value = 1200; cf.Q.value = 0.6;
+    env(cg, t0, 0.002, 0.9, 0.18, 0.001);
+    c.connect(cf); cf.connect(cg); cg.connect(o.input); c.start(t0, Math.random()); c.stop(t0 + 0.25);
+    const n = noise('pink', false), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'lowpass'; f.frequency.setValueAtTime(5200, t0); f.frequency.exponentialRampToValueAtTime(900, t0 + 2.4);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.7, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 2.5);
+    n.connect(f); f.connect(g); g.connect(o.input); n.start(t0, Math.random() * 2); n.stop(t0 + 2.6);
+}
+
+// CIWS burst: a continuous buzz-saw of rounds (~75 Hz fundamental at 4500 rds/min)
+export function playCIWS(x, y, z, dur = 1) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.jet - 4, life: dur + 0.2, lfe: 0.2, rev: 0.9 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const saw = ctx.createOscillator(); saw.type = 'sawtooth'; saw.frequency.value = 72 + Math.random() * 6;
+    const n = noise('white', false), am = ctx.createGain(); am.gain.value = 0;
+    saw.connect(am.gain); n.connect(am);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.5;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.8, t0 + 0.03); g.gain.setValueAtTime(0.8, t0 + dur - 0.05); g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
+    am.connect(f); f.connect(g); g.connect(o.input);
+    saw.start(t0); saw.stop(t0 + dur + 0.05); n.start(t0, Math.random()); n.stop(t0 + dur + 0.05);
+}
+
+// Small propeller drone (whiny two-stroke buzz) or an old pulsejet (a hard low rattle).
+// Returns { update(pos), stop() } like the turbojet.
+export function startBuzz(x, y, z, kind = 'drone') {
+    if (!ctx) return null;
+    const jet = kind === 'pulse';
+    const o = new AudioObject(x, y, z, { level: jet ? LEVELS.jet - 4 : LEVELS.jet - 30, lfe: jet ? 0.4 : 0, rev: 0.7 });
+    o.continuous = true;
+    const out = ctx.createGain(); out.gain.value = 0.0001; out.connect(o.input);
+    const os = ctx.createOscillator(); os.type = 'sawtooth'; os.frequency.value = jet ? 46 : 190 + Math.random() * 40;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = jet ? 900 : 2400;
+    // amplitude chop: the firing pulses of the engine
+    const am = ctx.createGain(); am.gain.value = 0.5;
+    const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = jet ? 23 : 11 + Math.random() * 4;
+    const lfoG = ctx.createGain(); lfoG.gain.value = 0.45; lfo.connect(lfoG); lfoG.connect(am.gain);
+    os.connect(lp); lp.connect(am); am.connect(out);
+    const t0 = ctx.currentTime;
+    out.gain.exponentialRampToValueAtTime(jet ? 0.9 : 0.5, t0 + 0.6);
+    os.start(t0); lfo.start(t0);
+    let stopped = false;
+    return {
+        obj: o,
+        update(pos) { if (!stopped) o.setPos(pos); },
+        stop() {
+            if (stopped) return; stopped = true;
+            const t = ctx.currentTime;
+            out.gain.setTargetAtTime(0.0001, t, jet ? 0.05 : 0.1);
+            os.stop(t + 0.6); lfo.stop(t + 0.6);
+            o.continuous = false; o.stopAt(t + 0.6);
+        },
+    };
+}
+
+// Laser emitter firing: an electric hum with a rising whine
+export function playLaser(x, y, z, dur = 1.5) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.hydraulic + 6, life: dur + 0.3, rev: 0.4 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const a = ctx.createOscillator(), b = ctx.createOscillator(), g = ctx.createGain();
+    a.type = 'sawtooth'; a.frequency.value = 120; b.type = 'sine';
+    b.frequency.setValueAtTime(900, t0); b.frequency.exponentialRampToValueAtTime(2600, t0 + dur);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+    env(g, t0, 0.05, 0.5, dur, 0.001);
+    a.connect(lp); b.connect(lp); lp.connect(g); g.connect(o.input);
+    a.start(t0); b.start(t0); a.stop(t0 + dur + 0.3); b.stop(t0 + dur + 0.3);
+}
+
+// A high electromagnetic burst: a deep thump and a crackle (heard everywhere, not positional)
+export function playEMP() {
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    const os = ctx.createOscillator(), g = ctx.createGain();
+    os.type = 'sine'; os.frequency.setValueAtTime(70, t0); os.frequency.exponentialRampToValueAtTime(22, t0 + 2.5);
+    env(g, t0, 0.01, 0.9, 2.5, 0.001);
+    os.connect(g); g.connect(bedIn); os.start(t0); os.stop(t0 + 2.7);
+    const n = noise('white', false), f = ctx.createBiquadFilter(), ng = ctx.createGain();
+    f.type = 'highpass'; f.frequency.value = 3000;
+    env(ng, t0 + 0.05, 0.01, 0.25, 1.4, 0.001);
+    n.connect(f); f.connect(ng); ng.connect(bedIn); n.start(t0, Math.random()); n.stop(t0 + 1.6);
 }

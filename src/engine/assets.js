@@ -22,6 +22,9 @@ export function loadAssets(renderer, onProgress) {
         ['glow', 'glow.png', true, false],
         ['flare', 'flare.png', true, false],
         ['scorch', 'scorch.png', true, false],
+        // Unity Labs VFX flipbooks (CC0); phones get the 1k explosion sheet
+        ['vfxExplosion', Q.name === 'low' ? 'vfx_explosion_5x5_1k.webp' : 'vfx_explosion_5x5.webp', true, false],
+        ['vfxFireball', 'vfx_fireball_8x8.webp', true, false],
     ];
     return new Promise((resolve) => {
         let done = 0;
