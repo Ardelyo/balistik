@@ -125,8 +125,6 @@
         <div id="toast"></div>
         <div id="cine-cap" aria-live="polite"><span class="cap"></span><span class="live"></span></div>
         <div id="cine-ov" aria-hidden="true">
-            <canvas id="replay-cv" class="ov-rcv" width="1280" height="720"></canvas>
-            <div class="ov-replay"><div class="rp-box"><b class="rp-badge">TAYANG ULANG</b><span class="rp-sub">GERAK LAMBAT 0.5×</span></div><i class="rp-bar"></i></div>
             <div class="ov-news">
                 <div class="logo"><b>KBN</b><span>BERITA<br>NUSANTARA</span></div>
                 <div class="live"><b>LANGSUNG</b><span class="clk">14:00 WIB</span></div>
@@ -144,6 +142,30 @@
             <div class="ov-dash"><i class="glass"></i><span class="ts"></span><span class="rec">● REC</span><span class="gps"></span><span class="mk">FHD 1080P · 30FPS</span></div>
             <div class="ov-cctv"><span class="cam"></span><span class="rec">● REC</span><span class="ts"></span><span class="ch"></span><div class="nosig"><b>TIDAK ADA SINYAL</b><span></span></div></div>
             <div class="ov-onb"><span class="cam">CAM 2 · ONBOARD</span><span class="alt"></span><i class="cross"></i></div>
+        </div>
+        <!-- KBN live news channel (camera BERITA): broadcast graphics -->
+        <div id="kbn" aria-hidden="true">
+            <canvas id="kbn-replay" width="1280" height="720"></canvas>
+            <div class="k-callframe"><span class="k-calltag"><i></i>SAMBUNGAN VIDEO</span><span class="k-callq">▂▄▆ HD</span></div>
+            <div class="k-bug"><b>KBN</b><span>BERITA<br>NUSANTARA</span></div>
+            <div class="k-tr">
+                <div class="k-live"><b>LANGSUNG</b></div>
+                <div class="k-clock"><b>14:00</b><span>WIB</span></div>
+            </div>
+            <div class="k-src"></div>
+            <div class="k-rp"><b>TAYANG ULANG</b><span>GERAK LAMBAT</span></div>
+            <div class="k-cc"></div>
+            <div class="k-lt">
+                <div class="k-name"><b></b><span></span></div>
+                <div class="k-main in"><div class="k-flag">LAPORAN KHUSUS</div><div class="k-hl"></div></div>
+                <div class="k-loc"></div>
+            </div>
+            <div class="k-tick"><span class="k-tl">KBN</span><span class="k-tclk">14:00 WIB</span><div class="k-tw"><div class="k-ti"></div></div></div>
+            <div class="k-sting">
+                <div class="ks-bg"></div><div class="ks-sweep"></div>
+                <div class="ks-band"><div class="ks-logo">KBN</div><div class="ks-txt"><b>BERITA TERKINI</b><span>BREAKING NEWS</span></div></div>
+                <div class="ks-line"></div>
+            </div>
         </div>
         <div id="war-alert" hidden><b id="waTitle">RUDAL DATANG</b><span id="waSub"></span></div>
 

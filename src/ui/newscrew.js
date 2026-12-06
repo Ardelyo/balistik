@@ -1,0 +1,211 @@
+import * as THREE from 'three';
+import { gnd, clamp, lerp, smoothstep } from '../game/config.js';
+import { J } from '../game/player.js';
+
+// ---------------------------------------------------------------------------
+// NewsCrew: what KBN can actually show from the field, and nothing else.
+//
+// In news mode there is no film director: every picture comes from a KBN camera that is
+// somewhere in the world, operated by a person, with that person's limits.
+//   BASE     a crew outside the launch base, on a tripod 1.3–1.7 km away, long lens. It catches
+//            the launch and follows the climb until the round is too small to keep in frame.
+//   TELE     a crew on high ground 1.2–1.7 km from the place under threat, long lens on a tripod.
+//   HELI     the channel's helicopter orbiting 2 km out, gyro-stabilised long lens.
+//   REP      the reporter's live shot: Andi in front of the camera, the place behind him.
+//   SHOULDER the reporter's camera operator turning off him to the sky, hand-held.
+// The operator lags behind what he follows, zooms by hand on a rocker, loses the round when it
+// is too fast, and is jolted when the blast wave reaches him (it arrives at the speed of sound,
+// so a camera 1.5 km away shakes about 4 s after the flash). The control room cuts between
+// feeds every few seconds, and holds still on one camera in the last seconds before an impact.
+// ---------------------------------------------------------------------------
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const _a = V(), _b = V();
+const targetOf = (m) => m.target || m.goal || null;
+// is the straight line a → b clear of the ground?
+function los(a, b, steps = 18) {
+    for (let i = 1; i < steps; i++) {
+        const u = i / steps; _a.lerpVectors(a, b, u);
+        if (gnd(_a.x, _a.z) + 1.5 > _a.y) return false;
+    }
+    return true;
+}
+// a spot for a tripod crew around point P: as high as possible with a clear view of P
+function crewSpot(P, dMin, dMax, prefer) {
+    let best = null, bs = -1e9;
+    const aim = V(P.x, gnd(P.x, P.z) + 25, P.z);
+    for (let k = 0; k < 16; k++) {
+        const a = prefer != null && k < 8 ? prefer + rnd(-0.9, 0.9) : rnd(0, Math.PI * 2), d = rnd(dMin, dMax);
+        const x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d;
+        const p = V(x, gnd(x, z) + 3, z);
+        let lift = 0;
+        while (!los(p, aim) && lift < 60) { p.y += 6; lift += 6; }       // a rooftop or a tower
+        const sc = (lift < 60 ? 100 : 0) - lift * 0.8 + (p.y - gnd(P.x, P.z)) * 0.15 + Math.random() * 6;
+        if (sc > bs) { bs = sc; best = p; }
+    }
+    return best;
+}
+const fovFor = (width, dist, lo = 1.1, hi = 60) => clamp(2 * Math.atan(width / 2 / Math.max(1, dist)) * 57.2958, lo, hi);
+const kmText = (m) => m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} KM` : `${Math.round(m / 50) * 50} M`;
+
+export const FEED_LABEL = {
+    base: 'KAMERA KBN · LUAR PANGKALAN',
+    tele: 'KAMERA KBN · TELE',
+    heli: 'HELIKOPTER KBN',
+    rep: 'KAMERA KBN · LAPORAN LANGSUNG',
+    shoulder: 'KAMERA KBN · LANGSUNG',
+};
+
+export class NewsCrew {
+    constructor() {
+        this.out = { pos: V(), look: V(0, 0, -1), fov: 30, hand: 0, up: null, near: 0.1 };
+        this.feed = ''; this.feedT = 0; this.dur = 6;
+        this.P = V(); this.ops = {}; this.handT = Math.random() * 40;
+        this.shake = 0; this.jolts = [];
+    }
+
+    // place the crews for an incident at P (and at the launch site L, if it is ours)
+    deploy(W, N, P, L, launchM) {
+        this.P.copy(P); this.L = L ? L.clone() : null; this.launchM = launchM || null;
+        this.jolts = []; this.blastSeen = null;
+        this.tele = crewSpot(P, 1150, 1650);
+        this.base = L ? crewSpot(L, 1300, 1700) : null;
+        this.heliA = rnd(0, Math.PI * 2); this.heliR = rnd(1700, 2200); this.heliH = rnd(480, 650);
+        // the reporter's position with the place behind him
+        this.rep = N.placeReporter(P, W.batteryCenter);
+        this.reporter = N.staff.reporter;
+        this.ops = {};
+        this.feed = ''; this.feedT = 0; this.seq = 0;
+        this.repDist = this.reporter ? this.reporter.pos.distanceTo(P) : 600;
+    }
+    retarget(P) {
+        if (P.distanceTo(this.P) < 600) { this.P.copy(P); return; }
+        this.P.copy(P); this.tele = crewSpot(P, 1150, 1650); this.ops.tele = null; this.ops.heli = null;
+    }
+
+    // ------------------------------------------------------------ feeds
+    // each returns { pos, want, width, lag, zoomRate, hand, gyro }
+    _feed(name, ctx) {
+        const P = this.P, gP = gnd(P.x, P.z), t = ctx.t, since = ctx.since, m = ctx.track;
+        const plume = since < 40 ? Math.min(650, since * 90) : 650;
+        const afterLook = () => V(P.x, gP + 30 + plume * 0.38, P.z);
+        const afterW = () => 260 + Math.min(700, since * 70);
+        switch (name) {
+            case 'base': {
+                const lm = this.launchM;
+                const alive = lm && lm.alive && lm.pos.distanceTo(this.base) < 11000;
+                const want = alive ? lm.pos.clone() : (this.baseLast || this.L).clone();
+                if (alive) this.baseLast = lm.pos.clone();
+                const agl = alive ? lm.pos.y - gnd(lm.pos.x, lm.pos.z) : 400;
+                return { pos: this.base, want, width: alive ? 45 + agl * 0.35 : 500, lag: 2.2, zoomRate: 1.4, hand: 0.0012 };
+            }
+            case 'tele': {
+                let want, width;
+                if (since < 30) { want = afterLook(); width = afterW(); }
+                else if (m && m.alive && m.pos.distanceTo(P) < 5000 && ctx.tti > 2.6) { want = m.pos.clone(); width = 160; }
+                else { want = V(P.x, gP + 22, P.z); width = ctx.tti < 6 ? 340 : 240; }
+                return { pos: this.tele, want, width, lag: 1.7, zoomRate: 1.2, hand: 0.0014 };
+            }
+            case 'heli': {
+                this.heliA += ctx.dt * 0.022;
+                const pos = V(P.x + Math.cos(this.heliA) * this.heliR, gP + this.heliH, P.z + Math.sin(this.heliA) * this.heliR);
+                const want = since < 30 ? afterLook() : V(P.x, gP + 15, P.z);
+                return { pos, want, width: since < 30 ? afterW() * 1.2 : 420, lag: 0.7, zoomRate: 0.6, hand: 0.0004, gyro: true };
+            }
+            case 'rep': {
+                const r = this.reporter; if (!r) return null;
+                const h = r.joints[J.HEAD], d = _b.copy(P).sub(r.pos).setY(0).normalize().clone(), sd = V(-d.z, 0, d.x);
+                const pos = r.pos.clone().addScaledVector(d, -2.8).addScaledVector(sd, 0.6); pos.y = r.pos.y + 1.6;
+                // the reporter on the left third, the place over his shoulder
+                const want = h.clone().addScaledVector(sd, 0.55).addScaledVector(d, 2.0); want.y = h.y - 0.02;
+                return { pos, want, fixedFov: 40, lag: 6, zoomRate: 3, hand: 0.0022 };
+            }
+            case 'shoulder': {
+                const r = this.reporter; if (!r) return null;
+                const d = _b.copy(P).sub(r.pos).setY(0).normalize().clone(), sd = V(-d.z, 0, d.x);
+                const pos = r.pos.clone().addScaledVector(d, -2.2).addScaledVector(sd, 1.6); pos.y = r.pos.y + 1.62;
+                let want, width;
+                if (since < 30) { want = afterLook(); width = afterW() * 1.1; }
+                else if (m && m.alive && m.pos.distanceTo(pos) < 6000) { want = m.pos.clone(); width = 420; }
+                else { want = V(P.x, gP + 40, P.z); width = 520; }
+                return { pos, want, width, lag: 2.6, zoomRate: 1.6, hand: 0.0042 };
+            }
+        }
+        return null;
+    }
+    _ok(name, ctx) {
+        if (name === 'base') return !!(this.base && this.launchM && this.launchM.alive && ctx.t - ctx.launchT < 14);
+        if (name === 'rep' || name === 'shoulder') return !!this.reporter;
+        if (name === 'tele') return !!this.tele;
+        return true;
+    }
+    _next(ctx) {
+        const order = ctx.since < 30 ? ['rep', 'heli', 'tele', 'shoulder', 'heli', 'rep'] : ['rep', 'tele', 'heli', 'shoulder', 'tele'];
+        for (let k = 0; k < order.length; k++) {
+            const n = order[(this.seq + k) % order.length];
+            if (n !== this.feed && this._ok(n, ctx)) { this.seq = (this.seq + k + 1) % order.length; return n; }
+        }
+        return 'heli';
+    }
+    _cut(name, ctx) {
+        this.feed = name; this.feedT = 0; this.cutFlag = true;
+        this.dur = name === 'rep' ? rnd(7, 9.5) : name === 'base' ? rnd(6, 8) : rnd(5, 7.5);
+        const f = this._feed(name, ctx);
+        if (f && !this.ops[name]) this.ops[name] = { look: f.want.clone(), fov: f.fixedFov || fovFor(f.width * 2, f.pos.distanceTo(f.want)) };
+        if (f && this.ops[name] && name !== 'heli') {
+            // a fresh cut starts a little wide and searching, like an operator finding the shot
+            this.ops[name].look.lerp(f.want, 0.7);
+        }
+    }
+
+    // ------------------------------------------------------------ per frame
+    // ctx: { t, dt, since (s since the last blast, 99 if none), blastP, tti, track, launchT }
+    update(ctx, cam) {
+        const dt = ctx.dt;
+        this.feedT += dt;
+        // the control room: hold in the last seconds, cut to the field camera at the start
+        const hold = ctx.tti < 6.5 || ctx.since < 3.8;
+        if (!this.feed) this._cut(this._ok('base', ctx) ? 'base' : this._ok('rep', ctx) && !hold ? 'rep' : 'tele', ctx);
+        else if (hold && (this.feed === 'rep' || this.feed === 'shoulder' || this.feed === 'base') && ctx.tti < 6.5) this._cut(this.tele && los(this.tele, V(this.P.x, gnd(this.P.x, this.P.z) + 20, this.P.z)) ? 'tele' : 'heli', ctx);
+        else if (!hold && this.feedT > this.dur) this._cut(this._next(ctx), ctx);
+        else if (this.feed === 'base' && !this._ok('base', ctx) && this.feedT > 2) this._cut(this._next(ctx), ctx);
+        // a detonation: every crew is jolted when the blast wave arrives
+        if (ctx.blastP && ctx.blastP !== this.blastSeen) {
+            this.blastSeen = ctx.blastP;
+            for (const k of ['base', 'tele', 'rep', 'shoulder']) {
+                const p = k === 'tele' ? this.tele : k === 'base' ? this.base : this.reporter && this.reporter.pos;
+                if (p) this.jolts.push({ k, at: ctx.t + p.distanceTo(ctx.blastP) / 343, s: clamp(900 / Math.max(300, p.distanceTo(ctx.blastP)), 0.25, 1.4) });
+            }
+            // the tele operator zooms out hard to catch the whole cloud
+            if (this.ops.tele) this.ops.tele.punch = 1;
+        }
+        const f = this._feed(this.feed, ctx) || this._feed('heli', ctx);
+        const op = this.ops[this.feed] || (this.ops[this.feed] = { look: f.want.clone(), fov: 30 });
+        op.look.lerp(f.want, 1 - Math.exp(-dt * f.lag));
+        const dist = f.pos.distanceTo(op.look);
+        let wantFov = f.fixedFov || fovFor(f.width, dist);
+        if (op.punch) { op.punch = Math.max(0, op.punch - dt * 0.35); wantFov = Math.min(55, wantFov * (1 + op.punch * 1.6)); }
+        op.fov = lerp(op.fov, wantFov, 1 - Math.exp(-dt * f.zoomRate));
+        // shake from the blast wave reaching this crew
+        let jolt = 0;
+        for (const j of this.jolts) { if (j.k !== this.feed) continue; const u = ctx.t - j.at; if (u > 0 && u < 2.5) jolt += j.s * Math.exp(-u * 2.2) * (u < 0.1 ? u / 0.1 : 1); }
+        this.jolts = this.jolts.filter(j => ctx.t - j.at < 3);
+        const o = this.out;
+        o.pos.copy(f.pos); o.look.copy(op.look); o.fov = op.fov; o.up = null; o.near = 0.1;
+        o.pos.y = Math.max(o.pos.y, gnd(o.pos.x, o.pos.z) + 1.2);
+        cam.up.set(0, 1, 0); cam.position.copy(o.pos); cam.lookAt(o.look);
+        // the hand on the camera: tripods barely move, a shoulder rig breathes; the jolt kicks it
+        this.handT += dt;
+        const k = this.handT, h = f.hand * (f.fixedFov ? 1 : clamp(30 / Math.max(1, op.fov), 1, 6) * 0.5);
+        cam.rotateX((Math.sin(k * 1.3) * 0.6 + Math.sin(k * 2.9 + 1) * 0.3 + Math.sin(k * 7.3) * 0.1) * h * 3 + jolt * (Math.sin(k * 31) * 0.02 - 0.012));
+        cam.rotateY((Math.sin(k * 1.1 + 2) * 0.6 + Math.sin(k * 3.3) * 0.3) * h * 3 + jolt * Math.sin(k * 27 + 1) * 0.02);
+        if (f.gyro) cam.rotateZ(Math.sin(k * 0.3) * 0.004);
+        // what the producer shows as the source
+        const d = this.feed === 'heli' ? 0 : f.pos.distanceTo(this.P);
+        this.label = this.feed === 'heli' ? FEED_LABEL.heli : this.feed === 'rep' || this.feed === 'shoulder' ? FEED_LABEL[this.feed] : `${FEED_LABEL[this.feed]} · ${kmText(d)} DARI LOKASI`;
+        if (this.feed === 'base') this.label = `${FEED_LABEL.base} · ${kmText(f.pos.distanceTo(this.L))}`;
+        return o;
+    }
+}

@@ -1,0 +1,335 @@
+// ---------------------------------------------------------------------------
+// What KBN says on air. Everything is written the way an Indonesian news channel speaks: the
+// anchor greets, reads, hands over and asks; guests answer questions one at a time; the
+// reporter answers from the field and hands back to the studio; the ministry reads a statement
+// and takes a question from the floor. Lines carry live figures through {placeholders}.
+//
+// A segment is a list of lines { who, text }. who is one of:
+//   anchor · prof · gov · guest · reporter · press (a journalist asking from the floor, off camera)
+// All people, names and institutions are fictional.
+// ---------------------------------------------------------------------------
+
+export const PEOPLE = {
+    anchor: { name: 'RATNA KUSUMA', role: 'Pembawa Berita KBN' },
+    prof: { name: 'PROF. DR. HARYO WIBISONO', role: 'Pengamat Militer, Universitas Nusa Bangsa' },
+    gov: { name: 'DIMAS ARYAPUTRA', role: 'Juru Bicara Kementerian Pertahanan' },
+    reporter: { name: 'ANDI PRASETYO', role: 'Reporter KBN' },
+    press: { name: '', role: '' },
+};
+
+// video-call guests: who they are, how the anchor addresses them, how they are dressed
+export const GUESTS = [
+    { key: 'law', name: 'DR. LARAS WIDYANINGRUM, S.H., LL.M.', role: 'Pakar Hukum Internasional', call: 'Ibu Laras', fem: true, age: 44,
+      outfit: { top: 'blazer', topCol: 0x2c3e5c, innerCol: 0xf2efe6, hair: 'hijab', hijab: true, hijabCol: 0x9a6b5c, glasses: true, skin: 0xc99a74 } },
+    { key: 'bnpb', name: 'IR. BAMBANG SUSILO, M.SI.', role: 'Kepala Pusat Data Kebencanaan', call: 'Pak Bambang', fem: false, age: 52,
+      outfit: { top: 'shirt', topCol: 0xd9661f, innerCol: 0xd9661f, logo: '#1b2c4a', hair: 'short', hairCol: 0x2b2622, skin: 0xa8734c } },
+    { key: 'rs', name: 'DR. ANDREAS SIREGAR, SP.B.', role: 'Direktur RSUD Utara', call: 'Dokter Andreas', fem: false, age: 49,
+      outfit: { top: 'coat', innerCol: 0x9fb8d6, tie: 0x2a3550, stetho: true, hair: 'short', hairCol: 0x15110e, glasses: true, skin: 0x9a6a48 } },
+    { key: 'eco', name: 'DR. MAYA ANGGRAINI', role: 'Ekonom Senior, Lembaga Kajian Ekonomi Nusantara', call: 'Ibu Maya', fem: true, age: 41,
+      outfit: { top: 'blazer', topCol: 0x5a1e2e, innerCol: 0x1a1a1e, hair: 'bob', hairCol: 0x2a1d14, skin: 0xd2a47e, pin: true } },
+    { key: 'bmkg', name: 'IR. SURYA DHARMA, M.SC.', role: 'Pakar Meteorologi', call: 'Pak Surya', fem: false, age: 57,
+      outfit: { top: 'batik', topCol: 0x23405a, ink: 0x0f1d2c, accent: 0xc9d6e2, hair: 'receding', hairCol: 0x4a4744, glasses: true, skin: 0xb07a52 } },
+    { key: 'diplo', name: 'WAHYU HARTONO', role: 'Duta Besar (Purn.)', call: 'Pak Wahyu', fem: false, age: 66,
+      outfit: { top: 'suit', topCol: 0x23262e, innerCol: 0xf4f4f0, tie: 0x6a1a24, pin: true, hair: 'receding', hairCol: 0xcfccc6, skin: 0xb88a62 } },
+    { key: 'jend', name: 'MARSEKAL (PURN.) EKO SANTOSO', role: 'Analis Pertahanan', call: 'Pak Eko', fem: false, age: 63,
+      outfit: { top: 'batik', topCol: 0x5a3a1e, ink: 0x23140a, accent: 0xe0c27a, hair: 'short', hairCol: 0x8d8984, skin: 0x9e6a45 } },
+    { key: 'ngo', name: 'NINDYA PERMATA', role: 'Koordinator Bantuan Kemanusiaan, Palang Kasih Nusantara', call: 'Mbak Nindya', fem: true, age: 33,
+      outfit: { top: 'fieldvest', innerCol: 0xf2f2f2, text: 'RELAWAN', hair: 'hijab', hijab: true, hijabCol: 0x2b3550, skin: 0xc8986f } },
+];
+
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pickN = (arr, n) => { const a = arr.slice(), out = []; while (out.length < n && a.length) out.push(a.splice(Math.floor(Math.random() * a.length), 1)[0]); return out; };
+export const fill = (s, F) => s.replace(/\{(\w+)\}/g, (_, k) => (F[k] != null ? F[k] : ''));
+const L = (who, text) => ({ who, text });
+
+// ---------------------------------------------------------------- headlines
+export const HEADS = {
+    calm: [
+        'SIAGA SATU DI PERBATASAN UTARA',
+        'KETEGANGAN MENINGKAT, JALUR DIPLOMASI DIUPAYAKAN',
+        'BATERAI RUDAL BERSIAGA, WARGA DIMINTA TENANG',
+        'PEMERINTAH PASTIKAN PERTAHANAN UDARA SIAP',
+        'WARGA PERBATASAN MULAI SIAPKAN TAS SIAGA',
+        'HARGA BAHAN POKOK NAIK DI TENGAH KETEGANGAN',
+    ],
+    after: [
+        'RUDAL HANTAM {target}, ASAP TEBAL MEMBUMBUNG',
+        'LEDAKAN GUNCANG {target}, WARGA {village} MENGUNGSI',
+        'PASCASERANGAN: {impacts} LEDAKAN TERCATAT HARI INI',
+        'POSKO PENGUNGSIAN DIBUKA DI WILAYAH SELATAN',
+        'PEMERINTAH TETAPKAN STATUS TANGGAP DARURAT',
+        'RUMAH SAKIT DAERAH KEWALAHAN TANGANI KORBAN',
+    ],
+    war: [
+        'SERANGAN RUDAL BERLANJUT, SIRENE TERUS BERBUNYI',
+        'PERTAHANAN UDARA CEGAT RUDAL DI ATAS WILAYAH KITA',
+        'WARGA KOTA BERLINDUNG DI BASEMEN DAN TEROWONGAN',
+    ],
+    casualties: '{dead} WARGA DILAPORKAN TEWAS, {hurt} LUKA-LUKA',
+};
+export const head = (ph, F) => {
+    const pool = ph === 'calm' ? HEADS.calm : F.war ? [...HEADS.after, ...HEADS.war] : HEADS.after;
+    if (ph !== 'calm' && F.dead > 0 && Math.random() < 0.35) return fill(HEADS.casualties, F);
+    return fill(pick(pool), F);
+};
+
+// ---------------------------------------------------------------- the anchor
+const OPEN = {
+    calm: [
+        ['Selamat {greet}, pemirsa. Anda menyaksikan Laporan Khusus KBN, saya Ratna Kusuma.',
+            'Selamat {greet} dan selamat bergabung di KBN. Saya Ratna Kusuma, kembali menemani Anda dengan perkembangan situasi di perbatasan.'],
+        ['Situasi di wilayah perbatasan utara masih tegang. Aktivitas militer terpantau sejak dini hari.',
+            'Ketegangan di perbatasan utara belum mereda. Pergerakan kendaraan militer terlihat di sejumlah titik.',
+            'Hingga {greet} ini belum ada pernyataan resmi dari pihak seberang terkait pengerahan pasukan mereka.'],
+        ['Di wilayah selatan, sejumlah baterai rudal terlihat bersiaga di lapangan terbuka.',
+            'Warga di desa-desa sekitar diimbau tetap tenang dan mengikuti arahan aparat setempat.',
+            'Penerbangan sipil di jalur utara dialihkan sebagai langkah pencegahan.',
+            'Di sejumlah pasar, warga mulai membeli kebutuhan pokok dalam jumlah lebih banyak dari biasanya.'],
+    ],
+    after: [
+        ['Pemirsa, kita kembali ke perkembangan terbaru pascaserangan di wilayah utara.',
+            'Pemirsa, KBN terus memantau situasi pascaledakan yang mengguncang {target}.',
+            'Selamat {greet}, pemirsa. Kita lanjutkan laporan khusus pascaserangan rudal hari ini.'],
+        ['Hingga saat ini tercatat {impacts} ledakan sejak serangan pertama.',
+            'Asap tebal masih terlihat dari lokasi ledakan di {target}.',
+            'Jalan menuju lokasi ditutup untuk kendaraan umum, hanya petugas dan ambulans yang diizinkan lewat.'],
+        ['Petugas mencatat sedikitnya {fledN} warga mengungsi ke balai desa dan sekolah terdekat.',
+            'Tim SAR gabungan masih menyisir bangunan yang rusak di sekitar lokasi.',
+            'Pemerintah daerah membuka posko pengungsian di wilayah selatan.'],
+    ],
+};
+const CASUALTY = ['Data sementara mencatat {dead} warga meninggal dunia dan {hurt} lainnya luka-luka.', 'Korban jiwa tercatat {dead} orang. Jumlah ini masih bisa bertambah karena pencarian masih berlangsung.'];
+
+function anchorOpen(ph, F) {
+    const O = OPEN[ph];
+    const out = [L('anchor', pick(O[0])), L('anchor', pick(O[1]))];
+    if (ph === 'after' && F.dead > 0) out.push(L('anchor', pick(CASUALTY)));
+    else out.push(L('anchor', pick(O[2])));
+    return out.map(l => ({ ...l, text: fill(l.text, F) }));
+}
+
+// ---------------------------------------------------------------- field: anchor ↔ reporter
+const FIELD = {
+    intro: ['Kita langsung menuju lokasi. Sudah bergabung rekan saya, Andi Prasetyo. Andi, bagaimana situasi terkini di sana?',
+        'Untuk mengetahui kondisi di lapangan, kita sapa rekan kami Andi Prasetyo yang berada di sekitar {village}. Silakan, Andi.',
+        'Rekan kami Andi Prasetyo sudah berada di lokasi. Andi, apa yang bisa Anda laporkan?'],
+    calm: {
+        open: ['Terima kasih, Ratna. Pemirsa, saat ini saya berada di pinggir desa {village}, sekitar {dist} dari kawasan yang dijaga ketat aparat.',
+            'Ya, terima kasih Ratna. Saya melaporkan dari {village}. Situasi di sini terpantau relatif tenang, namun kewaspadaan sangat terasa.'],
+        body: ['Sejak pagi warga masih beraktivitas, tetapi banyak yang memilih tidak pergi jauh dari rumah.',
+            'Aparat desa sudah memasang papan penunjuk jalur evakuasi di beberapa persimpangan.',
+            'Beberapa keluarga sudah menitipkan anak-anak mereka ke kerabat di wilayah selatan.',
+            'Kendaraan militer sesekali melintas di jalan utama menuju utara.'],
+        q: ['Andi, apakah sudah ada imbauan evakuasi dari aparat setempat?', 'Bagaimana kesiapan warga jika sewaktu-waktu situasi memburuk, Andi?', 'Andi, apa yang paling dikhawatirkan warga di sana?'],
+        a: ['Sejauh ini belum ada perintah evakuasi, Ratna. Warga hanya diminta menyiapkan tas siaga berisi dokumen, obat, dan air minum.',
+            'Kepala desa yang tadi kami temui mengatakan balai desa dan masjid sudah disiapkan sebagai tempat berkumpul.',
+            'Yang paling dikhawatirkan warga adalah kepastian. Mereka ingin tahu apakah harus bertahan atau pergi.'],
+    },
+    after: {
+        open: ['Ya Ratna, saat ini saya berada sekitar {dist} dari titik ledakan. Asap hitam masih membumbung tinggi di belakang saya.',
+            'Terima kasih Ratna. Dari posisi kami, kepulan asap masih terlihat jelas. Getaran ledakan tadi terasa sampai ke tempat kami berdiri.'],
+        body: ['Ambulans terus berdatangan, dan warga ikut membantu mengevakuasi korban.',
+            'Akses menuju lokasi sudah ditutup. Hanya petugas yang diizinkan masuk.',
+            'Bau asap cukup menyengat hingga ke titik ini, banyak warga menutup hidung dengan kain.',
+            'Sebagian warga memilih bertahan di luar rumah karena khawatir ada ledakan susulan.',
+            'Kaca-kaca rumah di sepanjang jalan ini pecah akibat gelombang ledakan.'],
+        q: ['Andi, apakah sudah ada informasi soal korban dari petugas di sana?', 'Bagaimana kondisi warga yang mengungsi, Andi?', 'Andi, apakah aparat sudah memperluas radius aman?'],
+        a: ['Petugas belum bisa memberi angka pasti, Ratna. Tetapi kami melihat sedikitnya beberapa korban dibawa dengan tandu.',
+            'Warga dikumpulkan di balai desa. Mereka sangat membutuhkan air bersih, selimut, dan obat-obatan.',
+            'Ya, aparat meminta semua orang menjauh setidaknya satu kilometer, termasuk kami para wartawan.'],
+    },
+    thanks: ['Baik Andi, terima kasih. Tetap utamakan keselamatan Anda dan tim.', 'Terima kasih Andi Prasetyo dari lokasi. Jaga keselamatan.'],
+    signoff: ['Baik Ratna. Demikian laporan dari lokasi. Kembali ke studio.', 'Terima kasih Ratna. Andi Prasetyo, KBN, melaporkan dari {village}.'],
+};
+function fieldSeg(ph, F) {
+    const P = FIELD[ph];
+    const [b1, b2] = pickN(P.body, 2), qi = Math.floor(Math.random() * P.q.length);
+    return [L('anchor', pick(FIELD.intro)), L('reporter', pick(P.open)), L('reporter', b1), L('reporter', b2),
+        L('anchor', P.q[qi]), L('reporter', P.a[qi] || pick(P.a)), L('anchor', pick(FIELD.thanks)), L('reporter', pick(FIELD.signoff))]
+        .map(l => ({ ...l, text: fill(l.text, F) }));
+}
+
+// ---------------------------------------------------------------- studio guest: anchor ↔ professor
+const PROF = {
+    intro: ['Untuk membahas situasi ini, sudah bersama saya di studio Profesor Haryo Wibisono, pengamat militer dari Universitas Nusa Bangsa. Selamat {greet}, Prof.',
+        'Kita bahas lebih dalam bersama Profesor Haryo Wibisono yang sudah hadir di studio. Selamat {greet}, Profesor.'],
+    hello: ['Selamat {greet}, Mbak Ratna. Selamat {greet}, pemirsa.', 'Selamat {greet}. Terima kasih atas undangannya.'],
+    calm: [
+        ['Prof, bagaimana Anda membaca pengerahan baterai rudal di wilayah selatan ini?',
+            ['Pengerahan seperti ini adalah sinyal yang sangat serius. Artinya kita bersiap pada skenario terburuk.', 'Tetapi perlu dicatat, posisinya lebih menunjukkan postur bertahan, bukan menyerang.']],
+        ['Seberapa besar kemungkinan situasi ini berubah menjadi konflik terbuka?',
+            ['Secara historis, ketegangan seperti ini bisa berubah sangat cepat. Satu insiden kecil saja bisa memicu eskalasi.', 'Karena itu jalur komunikasi militer antara kedua pihak harus tetap terbuka.']],
+        ['Apakah sistem pertahanan udara kita cukup untuk melindungi kota-kota besar?',
+            ['Pertahanan udara berlapis itu kuncinya. Tetapi rudal balistik dalam jumlah banyak tetap sulit dicegat semuanya.', 'Jadi perlindungan sipil, seperti sirene dan tempat berlindung, sama pentingnya.']],
+    ],
+    after: [
+        ['Prof, dari rekaman yang tadi kita lihat, apa yang bisa Anda simpulkan?',
+            ['Dari rekaman tadi, ini serangan dengan tingkat presisi yang cukup tinggi.', 'Yang saya khawatirkan adalah dampaknya bagi warga di sekitar. Permukiman sangat dekat dengan sasaran.']],
+        ['Apakah serangan ini bisa memicu eskalasi yang lebih luas?',
+            ['Itu kekhawatiran terbesar saya. Satu serangan bisa memicu balasan, lalu balasan berikutnya.', 'Dalam beberapa jam ke depan kita perlu mencermati respons dari pihak lawan.']],
+        ['Bagaimana dengan perlindungan warga sipil dalam situasi seperti ini?',
+            ['Hukum humaniter internasional jelas, warga sipil harus dilindungi dalam keadaan apa pun.', 'Pemerintah juga perlu segera memperluas zona evakuasi di sekitar sasaran militer.']],
+    ],
+    thanks: ['Baik, terima kasih Prof atas analisisnya.', 'Terima kasih Profesor Haryo. Kita akan kembali meminta pandangan Anda sebentar lagi.'],
+    reply: ['Sama-sama, Mbak Ratna.', 'Terima kasih.'],
+};
+function expertSeg(ph, F) {
+    const [a, b] = pickN(PROF[ph], 2);
+    return [L('anchor', pick(PROF.intro)), L('prof', pick(PROF.hello)),
+        L('anchor', a[0]), L('prof', a[1][0]), L('prof', a[1][1]),
+        L('anchor', b[0]), L('prof', b[1][0]), L('prof', b[1][1]),
+        L('anchor', pick(PROF.thanks)), L('prof', pick(PROF.reply))].map(l => ({ ...l, text: fill(l.text, F) }));
+}
+
+// ---------------------------------------------------------------- press conference
+const PRESS = {
+    intro: ['Pemerintah melalui Kementerian Pertahanan baru saja menggelar konferensi pers. Kita ikuti keterangannya.',
+        'Kita beralih ke Gedung Kementerian Pertahanan, di mana juru bicara kementerian sedang memberikan keterangan pers.'],
+    hello: ['Selamat {greet}, rekan-rekan media.', 'Terima kasih rekan-rekan media atas kehadirannya.'],
+    calm: ['Pemerintah terus memantau perkembangan situasi di perbatasan selama dua puluh empat jam.',
+        'Seluruh sistem pertahanan udara berada dalam keadaan siaga penuh.',
+        'Kami tetap mengedepankan jalur diplomasi dan berkomunikasi dengan negara-negara sahabat.',
+        'Kami meminta masyarakat tidak terpancing informasi yang belum terverifikasi.'],
+    after: ['Pemerintah menyampaikan duka yang mendalam kepada keluarga korban.',
+        'Kami telah memerintahkan evakuasi warga dalam radius tiga kilometer dari lokasi.',
+        'Bantuan logistik dan tim medis sudah diberangkatkan ke lokasi sejak siang tadi.',
+        'Investigasi menyeluruh sedang berlangsung untuk mengetahui asal serangan.'],
+    war: ['Sistem pertahanan udara kita berhasil mencegat sebagian rudal yang masuk.',
+        'Warga diminta segera menuju tempat perlindungan terdekat setiap kali sirene berbunyi.',
+        'Serangan terhadap kota-kota kita tidak akan dibiarkan.'],
+    qa: {
+        calm: [['Pak, apakah ada rencana evakuasi warga di perbatasan?', 'Rencana itu sudah ada dan siap dijalankan kapan saja. Untuk saat ini warga cukup bersiaga.'],
+            ['Apakah pemerintah sudah berkomunikasi dengan pihak seberang?', 'Komunikasi melalui jalur diplomatik tetap berjalan. Detailnya belum bisa kami sampaikan.']],
+        after: [['Pak, berapa jumlah korban sampai saat ini?', 'Data masih terus diperbarui oleh tim di lapangan. Kami akan sampaikan angka resmi secepatnya.'],
+            ['Apakah pemerintah akan melakukan serangan balasan?', 'Kami tidak akan berspekulasi. Yang pasti, setiap langkah akan diukur dan mengutamakan keselamatan warga.']],
+    },
+    close: ['Demikian keterangan pers dari juru bicara Kementerian Pertahanan.', 'Itu tadi pernyataan resmi pemerintah yang disampaikan juru bicara Kementerian Pertahanan.'],
+};
+function pressSeg(ph, F) {
+    const st = ph === 'calm' ? PRESS.calm : F.war ? [...pickN(PRESS.after, 1), ...pickN(PRESS.war, 2)] : PRESS.after;
+    const [q, a] = pick(PRESS.qa[ph]);
+    return [L('anchor', pick(PRESS.intro)), L('gov', pick(PRESS.hello)), ...pickN(st, 3).map(t => L('gov', t)),
+        L('press', q), L('gov', a), L('anchor', pick(PRESS.close))].map(l => ({ ...l, text: fill(l.text, F) }));
+}
+
+// ---------------------------------------------------------------- video call guest
+const QA = {
+    law: {
+        calm: [['{call}, dari sisi hukum internasional, bagaimana pengerahan senjata di dekat permukiman ini?', 'Setiap pihak wajib membedakan sasaran militer dan objek sipil.', 'Menempatkan senjata terlalu dekat dengan permukiman sudah menimbulkan pertanyaan hukum.'],
+            ['Apa yang seharusnya dilakukan dunia internasional saat ini?', 'Dewan keamanan seharusnya bersidang sebelum situasi memburuk.', 'Pencegahan selalu lebih murah daripada penyelesaian setelah korban jatuh.']],
+        after: [['{call}, apakah serangan yang mengenai warga sipil ini bisa dikategorikan pelanggaran?', 'Serangan yang mengenai warga sipil berpotensi melanggar hukum humaniter internasional.', 'Pelakunya dapat dimintai pertanggungjawaban di forum internasional.'],
+            ['Apa langkah hukum yang bisa ditempuh pemerintah?', 'Pertama, dokumentasi. Rekaman dan kesaksian warga hari ini bisa menjadi bukti penting.', 'Kedua, membawa persoalan ini ke forum multilateral sesegera mungkin.']],
+    },
+    bnpb: {
+        calm: [['{call}, sejauh mana kesiapan posko pengungsian?', 'Kami sudah menyiapkan dua belas posko di wilayah selatan.', 'Persediaan logistik cukup untuk satu minggu pertama.'],
+            ['Apa yang perlu disiapkan warga dari sekarang?', 'Kenali jalur evakuasi di sekitar tempat tinggal masing-masing.', 'Siapkan tas siaga berisi dokumen penting, obat, senter, dan air minum.']],
+        after: [['{call}, berapa jumlah warga yang sudah mengungsi?', 'Data kami sementara mencatat sedikitnya {fledN} warga sudah mengungsi.', 'Angka ini kemungkinan masih bertambah hingga malam nanti.'],
+            ['Apa kebutuhan paling mendesak di posko saat ini?', 'Air bersih, selimut, dan obat-obatan.', 'Kami juga minta warga tidak kembali ke rumah sebelum dinyatakan aman.']],
+    },
+    rs: {
+        calm: [['{call}, bagaimana kesiapan rumah sakit menghadapi situasi darurat?', 'Seluruh unit gawat darurat kami siagakan dan stok darah sudah kami tambah.', 'Dokter dan perawat cadangan juga sudah dipanggil untuk berjaga.']],
+        after: [['{call}, berapa pasien yang sudah diterima rumah sakit?', 'Kami menerima puluhan pasien sejak ledakan terjadi.', 'Sebagian besar mengalami luka akibat pecahan kaca dan reruntuhan bangunan.'],
+            ['Apa yang paling dibutuhkan rumah sakit sekarang?', 'Kami sangat membutuhkan donor darah, terutama golongan O.', 'Tim medis kami bekerja tanpa henti sejak siang.']],
+    },
+    eco: {
+        calm: [['{call}, bagaimana pasar merespons ketegangan ini?', 'Pasar sudah bereaksi. Indeks saham turun hampir dua persen hari ini.', 'Investor cenderung menahan diri sampai situasinya lebih jelas.'],
+            ['Bagaimana dampaknya bagi harga kebutuhan pokok?', 'Harga bahan bakar dan beras mulai naik karena kekhawatiran distribusi terganggu.', 'Pemerintah perlu memastikan stok aman agar tidak terjadi aksi borong.']],
+        after: [['{call}, seberapa besar dampak ekonomi dari serangan hari ini?', 'Kerusakan infrastruktur akan membebani perekonomian daerah dalam waktu yang lama.', 'Nilai tukar tertekan, dan harga pangan di wilayah terdampak langsung melonjak.']],
+    },
+    bmkg: {
+        calm: [['{call}, bagaimana kondisi cuaca di wilayah utara saat ini?', 'Cuaca cukup cerah dengan jarak pandang yang baik.', 'Angin bertiup lemah dari barat laut.']],
+        after: [['{call}, ke mana arah asap dari lokasi ledakan bergerak?', 'Angin saat ini membawa asap ke arah timur, menjauhi permukiman padat.', 'Warga yang berada di arah angin sebaiknya menutup jendela dan memakai masker.'],
+            ['Berapa lama partikel asap ini bisa bertahan di udara?', 'Partikel debu dari ledakan bisa bertahan beberapa jam, tergantung angin.', 'Kami terus memantau kualitas udara di sekitar lokasi.']],
+    },
+    diplo: {
+        calm: [['{call}, apakah masih ada ruang untuk diplomasi?', 'Saluran komunikasi tidak resmi antara kedua pihak sebenarnya masih terbuka.', 'Negara-negara sahabat juga sudah menawarkan diri menjadi penengah.']],
+        after: [['{call}, setelah serangan ini, apakah perundingan masih mungkin?', 'Setelah korban jatuh, ruang untuk berunding menjadi jauh lebih sempit.', 'Tetapi justru saat seperti inilah diplomasi paling dibutuhkan.'],
+            ['Langkah diplomatik apa yang mungkin diambil pemerintah?', 'Pertemuan darurat dengan perwakilan negara sahabat sangat mungkin digelar dalam waktu dekat.', 'Tekanan internasional harus diarahkan agar kedua pihak menahan diri.']],
+    },
+    jend: {
+        calm: [['{call}, apa arti penempatan peluncur di wilayah selatan?', 'Penempatan itu menunjukkan postur pertahanan, bukan serangan.', 'Kesiapan logistik sama pentingnya dengan jumlah rudal.']],
+        after: [['{call}, dari pola serangannya, apa yang bisa dibaca?', 'Lawan tampaknya menargetkan fasilitas pendukung lebih dulu.', 'Pertahanan udara kita harus memprioritaskan radar dan pusat komando.'],
+            ['Apakah balasan harus segera dilakukan?', 'Membalas tanpa data yang akurat justru berisiko mengenai warga sipil.', 'Keputusan seperti itu harus diambil dengan sangat hati-hati.']],
+    },
+    ngo: {
+        calm: [['{call}, apa yang sudah disiapkan relawan?', 'Kami menyiapkan tenda, dapur umum, dan layanan kesehatan keliling.', 'Relawan yang mendaftar sudah lebih dari lima ratus orang.']],
+        after: [['{call}, bagaimana kondisi para pengungsi saat ini?', 'Anak-anak dan lansia adalah kelompok yang paling rentan.', 'Dapur umum sudah berjalan, tetapi kebutuhan air bersih masih kurang.'],
+            ['Bagaimana masyarakat bisa membantu?', 'Kami mengajak masyarakat menyumbang lewat kanal resmi saja.', 'Kami juga membuka layanan pencarian anggota keluarga yang terpisah.']],
+    },
+};
+const CALL = {
+    intro: ['Sudah tersambung bersama kita melalui sambungan video, {gname}, {grole}. Selamat {greet}, {call}.',
+        'Kita sapa narasumber kami melalui sambungan video, {gname}. Selamat {greet}, {call}.'],
+    hello: ['Selamat {greet}, Mbak Ratna. Selamat {greet}, pemirsa.', 'Ya, selamat {greet}.'],
+    thanks: ['Baik, terima kasih {call} atas waktu dan penjelasannya.', 'Terima kasih {call}. Semoga situasinya segera membaik.'],
+    reply: ['Sama-sama, terima kasih.', 'Terima kasih, Mbak Ratna.'],
+};
+function callSeg(ph, F, g) {
+    const P = QA[g.key], pool = (P[ph] && P[ph].length ? P[ph] : P.calm);
+    const pairs = pickN(pool, 2), F2 = { ...F, gname: g.name.replace(/,.*$/, ''), grole: g.role.replace(/,.*$/, '').toLowerCase(), call: g.call };
+    const out = [L('anchor', pick(CALL.intro)), L('guest', pick(CALL.hello))];
+    for (const p of pairs) out.push(L('anchor', p[0]), L('guest', p[1]), L('guest', p[2]));
+    out.push(L('anchor', pick(CALL.thanks)), L('guest', pick(CALL.reply)));
+    return out.map(l => ({ ...l, text: fill(l.text, F2) }));
+}
+
+// ---------------------------------------------------------------- breaking, live commentary, replay
+const BREAK = {
+    own: ['Pemirsa, kami interupsi sejenak program ini. Berita terkini: peluncuran rudal baru saja terdeteksi dari baterai di wilayah selatan.',
+        'Pemirsa, kami sela siaran ini dengan berita terkini. Peluncuran rudal baru saja terpantau dari wilayah selatan.'],
+    war: ['Pemirsa, kami interupsi siaran ini. Sirene peringatan berbunyi di sejumlah kota. Rudal dilaporkan mengarah ke wilayah kita.',
+        'Berita terkini, pemirsa. Sistem peringatan dini mendeteksi rudal yang masuk ke wilayah kita. Warga diminta segera berlindung.'],
+    next: ['Kita langsung ke gambar langsung dari kru kami di lapangan.', 'Kami hubungkan Anda dengan kamera kami di lokasi.'],
+};
+export function breakingLines(F) {
+    return [L('anchor', pick(F.war ? BREAK.war : BREAK.own)), L('anchor', pick(BREAK.next))].map(l => ({ ...l, text: fill(l.text, F) }));
+}
+// what the reporter says live over the field footage, by moment
+export const LIVE = {
+    start: ['Ratna, dari posisi kami, kami bisa melihat jejak asap di langit ke arah utara.',
+        'Ya Ratna, warga di sekitar kami mulai berlarian. Kami diminta petugas menjauh dari area terbuka.',
+        'Ratna, sirene baru saja berbunyi di sekitar kami. Warga bergegas masuk ke rumah.'],
+    base: ['Pemirsa, ini gambar dari kamera kami di luar pangkalan. Rudal baru saja meluncur.',
+        'Ini gambar langsung dari kamera kami. Terlihat jejak asap rudal yang baru diluncurkan.'],
+    soon: ['Kami mendengar suara gemuruh di langit. Ratna, sepertinya sesuatu akan jatuh tidak jauh dari sini.',
+        'Petugas berteriak agar semua orang tiarap. Kami tetap merekam dari posisi aman.'],
+    blast: ['Ledakan! Ledakan besar baru saja terjadi di arah {village}!',
+        'Ratna, ledakan baru saja terjadi! Getarannya terasa sangat kuat sampai ke posisi kami!'],
+    after: ['Asap hitam membumbung tinggi. Kami bisa merasakan panasnya angin dari arah ledakan.',
+        'Warga berteriak, sebagian berlari menjauh. Ambulans mulai terdengar.',
+        'Kami akan tetap di posisi aman ini dan terus memperbarui informasi. Kembali ke studio.'],
+};
+export const REPLAY = {
+    open: ['Pemirsa, kita lihat kembali detik-detik ledakan tersebut dalam tayangan ulang.', 'Berikut tayangan ulang saat ledakan terjadi, kami putar dalam gerak lambat.'],
+    point: ['Perhatikan di bagian yang kami lingkari. Di titik inilah rudal menghantam.', 'Di sini terlihat jelas saat rudal jatuh, disusul kilatan dan gelombang ledakan.'],
+};
+export const lineOf = (arr, F) => fill(pick(arr), F);
+
+// ---------------------------------------------------------------- a story: segments in order
+// Each story is a short programme block: the anchor opens, then two items.
+const CALM = [
+    ['PERBATASAN', (F, G) => [['anchor', anchorOpen('calm', F)], ['field', fieldSeg('calm', F)], ['expert', expertSeg('calm', F)]]],
+    ['DIPLOMASI', (F, G) => [['anchor', anchorOpen('calm', F)], ['press', pressSeg('calm', F)], ['call', callSeg('calm', F, G('diplo')), G.last]]],
+    ['SIAGA WARGA', (F, G) => [['anchor', anchorOpen('calm', F)], ['call', callSeg('calm', F, G(pick(['bnpb', 'ngo', 'rs']))), G.last], ['field', fieldSeg('calm', F)]]],
+    ['EKONOMI', (F, G) => [['anchor', anchorOpen('calm', F)], ['call', callSeg('calm', F, G('eco')), G.last], ['expert', expertSeg('calm', F)]]],
+    ['PERTAHANAN', (F, G) => [['anchor', anchorOpen('calm', F)], ['expert', expertSeg('calm', F)], ['call', callSeg('calm', F, G('jend')), G.last]]],
+    ['CUACA', (F, G) => [['anchor', anchorOpen('calm', F)], ['call', callSeg('calm', F, G('bmkg')), G.last], ['press', pressSeg('calm', F)]]],
+];
+const AFTER = [
+    ['KORBAN', (F, G) => [['anchor', anchorOpen('after', F)], ['field', fieldSeg('after', F)], ['call', callSeg('after', F, G('rs')), G.last]]],
+    ['RESPONS', (F, G) => [['anchor', anchorOpen('after', F)], ['press', pressSeg('after', F)], ['expert', expertSeg('after', F)]]],
+    ['HUKUM', (F, G) => [['anchor', anchorOpen('after', F)], ['call', callSeg('after', F, G('law')), G.last], ['press', pressSeg('after', F)]]],
+    ['PENGUNGSI', (F, G) => [['anchor', anchorOpen('after', F)], ['call', callSeg('after', F, G('bnpb')), G.last], ['field', fieldSeg('after', F)]]],
+    ['ANALISIS', (F, G) => [['anchor', anchorOpen('after', F)], ['expert', expertSeg('after', F)], ['call', callSeg('after', F, G('jend')), G.last]]],
+    ['KEMANUSIAAN', (F, G) => [['anchor', anchorOpen('after', F)], ['call', callSeg('after', F, G(pick(['ngo', 'bmkg', 'diplo']))), G.last], ['field', fieldSeg('after', F)]]],
+];
+export function story(ph, F, last) {
+    const pool = (ph === 'calm' ? CALM : AFTER).filter(s => s[0] !== last);
+    const [name, build] = pick(pool);
+    const G = (k) => { const g = GUESTS.find(x => x.key === k) || GUESTS[0]; G.last = g; return g; };
+    // guest segments name their guest; build each segment after the guest is chosen
+    const segs = [];
+    // a call segment carries its guest as the third element (G.last read right after G() chose it)
+    for (const s of build(F, G)) segs.push({ kind: s[0], lines: s[1], guest: s[2] || null });
+    return { name, segs };
+}

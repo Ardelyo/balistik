@@ -480,7 +480,7 @@ function syncCamLabel() {
     const on = W.rig.mode === 'CINE' || W.rig.mode === 'NEWS';
     if (on !== document.body.classList.contains('cinema')) {
         document.body.classList.toggle('cinema', on);
-        if (on) toast('SINEMATIK · SUTRADARA OTOMATIS · 7');
+        if (on && W.rig.mode === 'CINE') toast('SINEMATIK · SUTRADARA OTOMATIS · 7');
         else { setCineDuck(1); setCineScore(false); delete document.body.dataset.cstyle; }
     }
 }
@@ -989,6 +989,65 @@ ${m.phase || ''}`;
     const live = D.liveCaption || '';
     if (live !== _capLive) { _capLive = live; el.querySelector('.live').textContent = live; }
 }
+// ---------------------------------------------------------------- KBN broadcast graphics (camera BERITA)
+let _kbn = {}, _kbnTick = -99;
+function kbnSet(el, key, v) { if (_kbn[key] !== v) { _kbn[key] = v; el.textContent = v; return true; } return false; }
+function kbnFrame() {
+    const D = W.rig.desk, root = $('kbn');
+    setCineDuck(1);
+    setCineScore(!state.paused, D.score.tension, 0, 0);
+    while (D.events.length) { const e = D.events.shift(); cineCue(e.n, e.d); }
+    if (document.body.dataset.cstyle !== 'kbn') document.body.dataset.cstyle = 'kbn';
+    if (!root) return;
+    const B = document.body.classList;
+    const sting = D.newsSting != null && state.elapsed - D.newsSting < 2.2;
+    B.toggle('kbn-sting', sting);
+    B.toggle('kbn-call', !!D.call);
+    B.toggle('kbn-replay', D.mode === 'REPLAY' && !!D.replayPlaying);
+    B.toggle('kbn-field', D.mode === 'FIELD');
+    B.toggle('kbn-breaking', D.flag === 'BERITA TERKINI');
+    const q = (s) => root.querySelector(s);
+    // clock from the in-game time of day
+    const tod = ((state.time ?? 0.5) * 24 + 24) % 24;
+    const clk = `${String(Math.floor(tod)).padStart(2, '0')}:${String(Math.floor((tod % 1) * 60)).padStart(2, '0')}`;
+    kbnSet(q('.k-clock b'), 'clk', clk); kbnSet(q('.k-tclk'), 'tclk', `${clk} WIB`);
+    kbnSet(q('.k-live b'), 'live', D.live || '');
+    q('.k-live').style.visibility = D.live ? '' : 'hidden';
+    kbnSet(q('.k-src'), 'src', D.src || '');
+    kbnSet(q('.k-flag'), 'flag', D.flag || '');
+    if (kbnSet(q('.k-hl'), 'hl', D.headline || '')) { const h = q('.k-main'); h.classList.remove('in'); void h.offsetWidth; h.classList.add('in'); }
+    kbnSet(q('.k-loc'), 'loc', D.loc || '');
+    // name super
+    const pl = D.plate, plKey = pl ? pl.name + pl.t0 : '';
+    if (_kbn.plate !== plKey) {
+        _kbn.plate = plKey;
+        const el = q('.k-name');
+        if (pl) { q('.k-name b').textContent = pl.name; q('.k-name span').textContent = pl.role; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); }
+        else el.classList.remove('in');
+    }
+    // closed captions
+    const cc = D.cc, ccKey = cc ? cc.text : '';
+    if (_kbn.cc !== ccKey) {
+        _kbn.cc = ccKey;
+        const el = q('.k-cc');
+        el.innerHTML = '';
+        if (cc) { if (cc.label) { const b = document.createElement('b'); b.textContent = cc.label + ': '; el.appendChild(b); } el.appendChild(document.createTextNode(cc.text)); }
+        el.classList.toggle('on', !!cc);
+    }
+    // ticker: live figures, refreshed every few seconds
+    if (state.elapsed - _kbnTick > 6) {
+        _kbnTick = state.elapsed;
+        const S = W.civ.stats, items = [];
+        if (S.dead > 0) items.push(`KORBAN: ${S.dead} WARGA MENINGGAL DUNIA, ${S.hurt} LUKA-LUKA (DATA SEMENTARA)`);
+        if (S.fled > 0) items.push(`SEDIKITNYA ${(S.fled * 37).toLocaleString('id-ID')} WARGA MENGUNGSI KE POSKO DI WILAYAH SELATAN`);
+        if (state.impacts) items.push(`${state.impacts} LEDAKAN TERCATAT HARI INI`);
+        items.push('BMKG: ANGIN DARI BARAT LAUT 12 KM/JAM, JARAK PANDANG 8 KM', 'WARGA DIMINTA MENJAUHI AREA TERBUKA SAAT SIRENE BERBUNYI',
+            'PENERBANGAN SIPIL JALUR UTARA DIALIHKAN SEMENTARA', 'POSKO INFORMASI KELUARGA: HUBUNGI 112', 'IHSG DITUTUP MELEMAH 1,8%  ·  RUPIAH 16.420 PER DOLAR AS',
+            'JANGAN SEBARKAN INFORMASI YANG BELUM TERVERIFIKASI');
+        const html = items.map(t => `<span>${t}</span>`).join('<i></i>');
+        const ti = q('.k-ti'); ti.innerHTML = html + '<i></i>' + html;
+    }
+}
 function postFx() {
     const f = W.rig.fpv;
     // onboard body camera stares into the plume and the lit ground cloud at liftoff: stop the
@@ -1000,7 +1059,13 @@ function postFx() {
     }
     if (W.sky.exposure) renderer.toneMappingExposure = W.sky.exposure * ek;
     _fx.fpv = f.active ? 1 : 0; _fx.lost = f.active ? f.lost : 0; _fx.heat = f.active ? f.heat : 0;
-    const cineOn = W.rig.mode === 'CINE' || W.rig.mode === 'NEWS', V = activeView(), D = V.fx;
+    if (W.rig.mode === 'NEWS') {
+        // a news channel: broadcast video, nothing filmic; a short glitch on a feed change
+        const D = W.rig.desk.fx;
+        Object.assign(_fx, { cine: 0, mono: 0, bars: 0, dash: 0, phone: 0, cctv: 0, nosig: 0, news: 1, fade: D.fade, glitch: D.glitch });
+        return _fx;
+    }
+    const cineOn = W.rig.mode === 'CINE', V = activeView(), D = V.fx;
     const st = cineOn ? V.style : '';
     const filmic = st === 'film' || st === 'hand';
     _fx.cine = filmic ? 1 : 0; _fx.mono = cineOn ? D.mono : 0; _fx.fade = cineOn ? D.fade : 0; _fx.bars = filmic ? D.bars : 0;
@@ -1013,11 +1078,11 @@ function postFx() {
 function renderFrame(dt, rawDt) {
     const NW = W.rig.mode === 'NEWS' && W.news ? W.news : null, desk = W.rig.desk;
     // the studio's video wall shows a live picture of the battlefield
-    if (NW && desk.mode !== 'FIELD' && desk.beat && desk.beat.set === 'studio') NW.renderWall(renderer, scene, NW.wallFocus, state.elapsed);
+    if (NW && desk.wallOn) NW.renderWall(renderer, scene, desk.wallPose);
     W.post.render(dt, state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness, postFx());
     // the channel keeps what it broadcast from the field, so it can run the detonation again
-    if (NW && desk.mode === 'FIELD') NW.replay.capture(renderer.domElement, state.elapsed, rawDt);
-    const rcv = $('replay-cv');
+    if (NW && desk.mode === 'FIELD') NW.replay.capture(renderer.domElement, state.elapsed, rawDt, camera, desk.src);
+    const rcv = $('kbn-replay');
     if (rcv) { const on = !!(NW && desk.replayPlaying); if (on) NW.replay.draw(rcv); document.body.classList.toggle('replaying', on); }
 }
 let _cctvAcc = 0;
@@ -1142,10 +1207,10 @@ function simulate(dt) {
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
         tels: W.battery.tels, war: state.war, interceptors: state.war && state.war.defense ? state.war.defense.rounds : null,
         targetName: state.targetName, structures: W.targets.structures, civ: W.civ, civJ: SKEL,
-        news: W.rig.mode === 'NEWS' && !W.news ? (W.news = new Newsroom(scene, W.civ)) : W.news,
+        news: W.rig.mode === 'NEWS' && !W.news ? (W.news = new Newsroom(scene, W.civ)) : W.news, tod: state.time,
     });
     W.dashcar.update(activeView(), camera, W.rig.mode === 'CINE' || W.rig.mode === 'NEWS');
-    if (W.rig.mode === 'CINE' || W.rig.mode === 'NEWS') cineFrame();
+    if (W.rig.mode === 'NEWS') kbnFrame(); else if (W.rig.mode === 'CINE') cineFrame();
     updateListener(camera);
 
     env.sunDir.copy(W.sky.sunDir);

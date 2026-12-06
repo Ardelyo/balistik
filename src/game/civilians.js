@@ -364,9 +364,34 @@ export class Civilians {
         }
     }
     _pose(c) {
+        if (c.studio && c.script && c.script.sit) { this._sit(c); return; }
         poseInto({ x: c.pos.x, z: c.pos.z, gy: c.pos.y, yaw: c.yaw, speed: c.speed, c: c.c, phase: c.phase, air: false, pitch: c.look || 0, gfn: gnd }, c.joints);
         if (c.tall !== 1) {           // people come in different heights: scale about the ground
             for (const p of c.joints) p.y = c.pos.y + (p.y - c.pos.y) * c.tall;
+        }
+    }
+
+    // seated upright on a chair (studio guests, the anchor, a guest at a desk): thighs level,
+    // shins down to the floor, back straight with a slight lean towards the desk or the host
+    _sit(c) {
+        const Jt = c.joints, y = c.pos.y, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
+        const fx = -sy, fz = -cy, rx = cy, rz = -sy, lean = c.script.lean ?? 0.1;
+        const ux = fx * Math.sin(lean), uy = Math.cos(lean), uz = fz * Math.sin(lean);
+        const P = Jt[J.PELVIS].set(c.pos.x, y + 0.5, c.pos.z);
+        Jt[J.CHEST].set(P.x + ux * 0.32, P.y + uy * 0.32, P.z + uz * 0.32);
+        const N = Jt[J.NECK].set(Jt[J.CHEST].x + ux * 0.28, Jt[J.CHEST].y + uy * 0.28, Jt[J.CHEST].z + uz * 0.28);
+        const hp = -(c.look || 0) * 0.5 + 0.02;
+        Jt[J.HEAD].set(N.x + fx * Math.sin(hp) * 0.22, N.y + Math.cos(hp) * 0.22, N.z + fz * Math.sin(hp) * 0.22);
+        for (let s = -1; s <= 1; s += 2) {
+            const R = s > 0;
+            Jt[R ? J.RSH : J.LSH].set(N.x - ux * 0.04 + rx * s * 0.205, N.y - uy * 0.04, N.z - uz * 0.04 + rz * s * 0.205);
+            const hip = Jt[R ? J.RHIP : J.LHIP].set(P.x + rx * s * 0.11, P.y - 0.03, P.z + rz * s * 0.11);
+            const spread = s * 0.03;
+            const kn = Jt[R ? J.RKN : J.LKN].set(hip.x + fx * 0.43 + rx * spread, hip.y + 0.01, hip.z + fz * 0.43 + rz * spread);
+            Jt[R ? J.RFO : J.LFO].set(kn.x + fx * 0.06, y + 0.08, kn.z + fz * 0.06);
+            // resting arms until the script moves them
+            Jt[R ? J.REL : J.LEL].set(hip.x + fx * 0.12 + rx * s * 0.08, hip.y + 0.2, hip.z + fz * 0.12 + rz * s * 0.08);
+            Jt[R ? J.RHA : J.LHA].set(kn.x - fx * 0.1, kn.y + 0.06, kn.z - fz * 0.1);
         }
     }
 
@@ -445,6 +470,7 @@ export class Civilians {
         const I = this.I; let nl = 0, nb = 0, nt = 0, ns = 0;
         const put = (mesh, i, m, color) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, _col.setHex(color)); };
         for (const c of this.list) {
+            if (c.dressed) continue;          // people on air are drawn by ui/newsfigures.js
             const Jt = c.joints, col = c.col;
             // limbs
             const limbs = [[J.LSH, J.LEL, 0.045, col.shirt], [J.RSH, J.REL, 0.045, col.shirt], [J.LEL, J.LHA, 0.037, col.skin], [J.REL, J.RHA, 0.037, col.skin],
@@ -492,7 +518,7 @@ export class Civilians {
         }
         I.limb.count = nl; I.ball.count = nb; I.torso.count = nt; I.pelvis.count = nt; I.head.count = nt; I.hair.count = nt; I.shoe.count = ns;
         for (const k in I) { I[k].instanceMatrix.needsUpdate = true; if (I[k].instanceColor) I[k].instanceColor.needsUpdate = true; }
-        if (!this.list.some(c => c.mic)) this.mic.visible = false;
+        if (!this.list.some(c => c.mic && !c.dressed)) this.mic.visible = false;
     }
 }
 

@@ -238,14 +238,26 @@ Kamera **SINEMATIK** (`7`) adalah sutradara otomatis. Kamu bermain seperti biasa
 
 ### Siaran berita langsung (kamera BERITA, tombol 8)
 
-Stasiun fiktif **KBN Berita Nusantara** menyiarkan terus-menerus sampai kamu meluncurkan sesuatu (`src/ui/newsroom.js`, `src/ui/newsdesk.js`).
+Stasiun fiktif **KBN Berita Nusantara** siaran terus sampai kamu meluncurkan sesuatu. Di mode ini semua gambar berasal dari kamera KBN sendiri. Tidak ada shot sinematik, gerak lambat langsung, atau musik film. File: `src/ui/newsdesk.js` (produser), `newscrew.js` (kru lapangan), `newsroom.js` (set dan pemeran), `newsfigures.js` (desain karakter), `newsscript.js` (naskah).
 
-- **Studio dan narasumber**: meja pembawa berita dengan video wall yang menampilkan gambar langsung medan perang, kursi tamu untuk **Prof. Haryo Wibisono** (pengamat militer), ruang konferensi pers **Kementerian Pertahanan** dengan juru bicara di mimbar, sambungan video dengan 8 narasumber bergantian (pakar hukum internasional, data kebencanaan, direktur rumah sakit, ekonom, meteorolog, mantan dubes, analis pertahanan, koordinator bantuan), dan reporter di lapangan dengan mikrofon dan ledakan di belakangnya. Semua nama dan lembaga fiktif.
-- **Skenario**: 6 cerita saat tenang (perbatasan, diplomasi, siaga warga, ekonomi, pertahanan, cuaca) dan 6 cerita pasca serangan (korban, respons pemerintah, hukum internasional, asap dan ekonomi, analisis, kemanusiaan). Tiap cerita menyusun adegan dari pembawa berita, wawancara, mimbar pers, sambungan video, dan reporter; naskahnya diambil acak dari kumpulan kalimat dan terisi angka langsung (korban, pengungsi, jumlah ledakan). Cerita yang sama tidak diulang berturut-turut.
-- **Kamera**: tiap adegan punya 2-5 posisi kamera (lebar, medium, close-up, dua orang, crane, sisi mimbar), berganti setiap 4-7 detik dengan potongan bersih.
-- **Interupsi**: begitu ada rudal meluncur (milikmu atau musuh), siaran dipotong BERITA TERKINI, pembawa berita mengumumkannya, lalu siaran beralih ke gambar lapangan yang difilmkan sutradara otomatis (tele, CCTV, dashcam, HP warga, kamera di rudal).
-- **Tayang ulang**: setelah ledakan, siaran memutar ulang detik-detik ledakan dalam gerak lambat 0.5× dari gambar yang tadi benar-benar disiarkan, lalu kembali ke studio untuk membahas dampaknya.
-- **Suara**: kalimat dibacakan memakai suara bahasa Indonesia bawaan browser kalau ada (tombol **B** untuk mematikan), dan selalu tampil sebagai subtitle.
+- **Karakter**: tiap orang punya busana sendiri. Ratna Kusuma (pembawa berita) memakai hijab dan blazer navy dengan mikrofon klip. Prof. Haryo Wibisono memakai batik, berkacamata, rambut beruban. Dimas Aryaputra (jubir Kemhan) memakai jas dan dasi dengan pin. Andi Prasetyo (reporter) memakai rompi dan helm PERS, earpiece, kartu pers, dan mikrofon berkubus KBN. Delapan narasumber video juga berbusana sesuai perannya, misalnya jas dokter dengan stetoskop, rompi relawan, atau batik. Wajah mereka berkedip, bibirnya bergerak mengikuti kata dari suara penyiar, dan kepalanya mengangguk saat bicara. Pembawa berita dan tamu studio saling menoleh saat berdialog.
+- **Ruangan**:
+  - Studio: meja lengkung dengan muka menyala, video wall berbingkai panel LED, kolom LED identitas KBN, rangka lampu, kamera pedestal dengan teleprompter (terlihat di shot lebar), kertas naskah, laptop, dan gelas.
+  - Ruang pers: latar lambang, mimbar dengan mikrofon berbagai stasiun, bendera, deretan wartawan, dan kamera di tripod.
+  - Ruang kerja narasumber: rak buku, jendela berkerai, ijazah, dan laptop. Kamera laptop itu menjadi sudut gambar sambungan video.
+- **Alur dialog**: tiap cerita dibuka pembawa berita. Isinya cross ke reporter (tanya-jawab lalu "kembali ke studio"), tamu studio (pertanyaan, jawaban, lalu terima kasih), konferensi pers (pernyataan resmi lalu pertanyaan wartawan), dan sambungan video (sapaan, dua pertanyaan, lalu penutup). Kamera berpindah ke siapa pun yang bicara, dan papan nama muncul saat orang itu pertama tampil. Ada 6 cerita saat tenang dan 6 cerita pascaserangan, dengan sapaan yang mengikuti jam (pagi, siang, sore, malam), nama desa terdekat, jarak reporter, dan angka korban serta pengungsi yang langsung.
+- **Interupsi**: saat ada peluncuran, tayangan berganti paket BERITA TERKINI (pita merah dan kilatan cahaya). Pembawa berita mengumumkannya, lalu siaran pindah ke lapangan.
+- **Kru lapangan**:
+  - Kamera di luar pangkalan menangkap peluncuran.
+  - Kamera tele di dataran tinggi berjarak 1,2–1,7 km.
+  - Helikopter KBN berputar dengan lensa bergyro.
+  - Reporter siaran langsung dengan mobil OB van di belakangnya.
+  - Kamera bahu yang berpaling ke langit.
+  
+  Operatornya telat mengikuti sasaran, zoom dengan tangan, dan kamera terguncang saat gelombang ledakan tiba sesuai jarak dan kecepatan suara. Di detik-detik terakhir, ruang kontrol menahan satu kamera. Reporter berkomentar langsung, lalu menoleh ke arah ledakan.
+- **Tayang ulang**: setelah ledakan, gambar yang tadi disiarkan diputar ulang dalam gerak lambat 0.5×, dengan lingkaran merah di titik hantaman.
+- **Grafis**: bug KBN, label LANGSUNG dan jam WIB, sumber kamera beserta jaraknya, papan nama, label BERITA TERKINI atau LAPORAN KHUSUS, judul, lokasi, teks berjalan, teks tertutup, bingkai sambungan video, dan label TAYANG ULANG. Tata letak menyesuaikan layar HP.
+- **Suara**: kalimat dibacakan dengan suara bahasa Indonesia bawaan browser kalau tersedia. Tombol **B** mematikan suara.
 
 ### Warga sipil
 
