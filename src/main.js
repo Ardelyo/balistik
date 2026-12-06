@@ -6,7 +6,7 @@ import { SkySystem } from './engine/sky.js';
 import { Terrain } from './engine/terrain.js';
 import { Post } from './engine/post.js';
 import { LightPool } from './engine/lightPool.js';
-import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, playFireOrder, playCountdownPip, setAmbient, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, playFireOrder, playCountdownPip, setAmbient, playSiren, playThreatBeep, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
 import { initParticles, updateParticles, FX } from './game/particles.js';
 import { MissileManager } from './game/arsenal.js';
 import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/missileTypes.js';
@@ -21,6 +21,7 @@ import { Targets } from './game/targets.js';
 import { Explosions } from './game/explosions.js';
 import { CameraRig } from './ui/controls.js';
 import { TacticalMap } from './ui/tacticalMap.js';
+import { WarRun, WAR, loadWarBest } from './game/war.js';
 import { MISSIONS, MissionRun, ObjectiveMarkers, loadProgress, isUnlocked, totalStars, fmtTime, objectiveLabel, TYPE_NAME } from './game/missions.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,7 +44,7 @@ let W = null; // world, created after assets load
 const state = {
     time: 0.915, timeTarget: null, target: null, targetName: null, count: 3, fired: 0, muted: false,
     lastImpact: null, elapsed: 0, track: null, envT: -1,
-    mission: null, inGame: false, menuPaused: false, impacts: 0,
+    mission: null, war: null, inGame: false, menuPaused: false, impacts: 0,
     mtype: (() => { const v = localStorage.getItem('balistik.mtype'); return MISSILE_TYPES[v] ? v : DEFAULT_TYPE; })(),
     yieldKt: (() => { const v = parseFloat(localStorage.getItem('balistik.yield')); return [0.5, 2, 10].includes(v) ? v : 2; })(),
 };
@@ -76,12 +77,13 @@ loadAssets(renderer, (p, f) => { bar.style.width = `${Math.round(p * 85)}%`; boo
         // warm up: compile shaders before the user starts
         renderer.compile(scene, camera);
         bootStatus.textContent = `SIAP · GRAFIS ${Q.name.toUpperCase()}`;
-        bootBtn.disabled = false; $('boot-mission').disabled = false;
+        bootBtn.disabled = false; $('boot-mission').disabled = false; $('boot-war').disabled = false;
         const st = totalStars();
         $('boot-progress').textContent = st ? `PROGRES MISI · ★ ${st}/${MISSIONS.length * 3}` : '';
         requestAnimationFrame(loop);
         if (PENDING && PENDING.mode === 'mission' && MISSIONS[PENDING.id]) { $('boot').classList.add('gone'); openBrief(PENDING.id); }
         else if (PENDING && PENDING.mode === 'free') startFree();
+        else if (PENDING && PENDING.mode === 'war') startWar();
         else if (PENDING && PENDING.mode === 'list') { $('boot').classList.add('gone'); openList(); }
     });
 
@@ -96,6 +98,7 @@ window.addEventListener('keydown', ensureAudio, { capture: true });
 
 bootBtn.addEventListener('click', () => { ensureAudio(); startFree(); });
 $('boot-mission').addEventListener('click', () => { ensureAudio(); $('boot').classList.add('gone'); openList(); });
+$('boot-war').addEventListener('click', () => { ensureAudio(); startWar(); });
 
 function enterGame() {
     $('boot').classList.add('gone');
@@ -104,7 +107,7 @@ function enterGame() {
     requestAnimationFrame(() => W.map.resize());
 }
 // a world that has seen any shot is rebuilt before a new run starts
-const worldDirty = () => state.fired > 0 || W.targets.stats.destroyed > 0 || W.targets.stats.civilianLost > 0;
+const worldDirty = () => !!state.war || state.fired > 0 || W.targets.stats.destroyed > 0 || W.targets.stats.civilianLost > 0;
 
 function startFree() {
     closeMenu();
@@ -114,6 +117,131 @@ function startFree() {
     $('mhud').hidden = true; $('killRow').hidden = false; $('menuLbl').textContent = 'MISI';
     setHint(null);
     toast(isTouch ? 'KETUK PETA UNTUK MEMILIH SASARAN' : 'KLIK PETA UNTUK MEMILIH SASARAN');
+}
+
+// ---------------------------------------------------------------- war mode
+function startWar() {
+    closeMenu();
+    if (state.inGame && worldDirty()) { relaunch({ mode: 'war' }); return; }
+    state.mission = null; W.markers.clear();
+    enterGame();
+    const war = new WarRun({
+        scene, targets: W.targets, explosions: W.explosions, lights: W.lights, missiles: W.missiles, battery: W.battery, Q,
+        now: () => state.elapsed,
+        onEnemyLaunch: launchEnemy,
+    });
+    state.war = war; resultShown = false;
+    war.defense.burst = (p) => onShock(p, 0.32);
+    war.defense.onKill = (m, how) => war.killThreat(m, how);
+    war.defense.onMiss = () => war.say('PENCEGAT MELESET', true);
+    // every blast also feeds the war damage model (launchers, air-defence sites)
+    const det = W.explosions.detonate.bind(W.explosions);
+    W.explosions.detonate = (p, S = 1, opts = {}) => { const r = det(p, S, opts); if (state.war && opts.kind !== 'booster') state.war.onBlast(p, opts.W || 450 * S * S * S); return r; };
+    const nd = W.nukes.detonate.bind(W.nukes);
+    W.nukes.detonate = (p, kt) => { const r = nd(p, kt); if (state.war) state.war.onBlast(p, kt * 1e6); return r; };
+    state.time = TOD[0].t; state.envT = -1; setTime(0); state.timeTarget = null;
+    state.target = null; $('tgtLbl').textContent = 'BELUM DIPILIH'; $('btn-fire').disabled = false;
+    setCount(1);
+    $('whud').hidden = false; $('mhud').hidden = true; $('killRow').hidden = true; $('war-def').hidden = false;
+    $('menuLbl').textContent = 'PERANG';
+    setAuto(true);
+    warUI.beeped = 0; warUI.evT = 0; warUI.step = 0;
+    setHint(1, 'MUSUH DI UTARA AKAN MENYERANG WILAYAH KITA DI SELATAN (BIRU DI PETA). PENCEGAT OTOMATIS SUDAH AKTIF');
+    toast('MODE PERANG · LINDUNGI KOTA, HANCURKAN PELUNCUR MUSUH');
+}
+
+// an enemy launcher fired: same flight model, flagged as a threat
+function launchEnemy(tel, model, target) {
+    const base = new THREE.Vector3(); model.root.getWorldPosition(base);
+    const m = W.missiles.launch(model, null, target, base);
+    m.engine = startEngine(base.x, base.y, base.z, m.spec.model);
+    if (state.war) state.war.onEnemyLaunch(tel, m);
+}
+
+function setAuto(on) {
+    if (!state.war) return;
+    state.war.defense.auto = on;
+    $('autoLbl').textContent = on ? 'AUTO' : 'MANUAL';
+    $('btn-auto').classList.toggle('on', on);
+}
+function manualIntercept() {
+    const war = state.war;
+    if (!war || war.status !== 'RUNNING') return;
+    const r = war.defense.manual(war.threats);
+    playUIClick(r === 'OK' ? 700 : 300);
+    if (r === 'NONE') toast('TIDAK ADA ANCAMAN YANG BISA DICEGAT');
+    else if (r === 'EMPTY') toast('PENCEGAT KOSONG · TUNGGU ISI ULANG', true);
+    else toast(war.radar.alive ? 'PENCEGAT DILUNCURKAN' : 'PENCEGAT DILUNCURKAN · TANPA RADAR', !war.radar.alive);
+}
+
+const warUI = { beeped: 0, evT: 0, step: 0, siren: -99 };
+function updateWarHUD() {
+    const war = state.war;
+    if (!war) return;
+    $('whClock').textContent = fmtTime(war.time);
+    const ch = war.cities.map(c => {
+        const k = war.cityPct(c);
+        return `<div class="city${k < 0.6 ? ' low' : ''}"><span class="k">${c.name}</span><span class="bar"><i style="width:${(k * 100).toFixed(0)}%"></i></span><b>${(k * 100).toFixed(0)}%</b></div>`;
+    }).join('');
+    if ($('whCities').innerHTML !== ch) $('whCities').innerHTML = ch;
+    const rl = $('whRadar'); rl.textContent = war.radar.alive ? 'AKTIF' : 'HANCUR · BUTA'; rl.classList.toggle('warn', !war.radar.alive);
+    const d = war.defense;
+    const sam = $('whSam'); sam.textContent = `${d.ready} SIAP · CADANGAN ${d.reserve}${d.sitesAlive < d.sites.length ? ` · ${d.sitesAlive}/${d.sites.length} SITUS` : ''}`;
+    sam.classList.toggle('warn', d.ready === 0);
+    $('whEnemy').textContent = `${war.enemyAlive}/${war.enemy.tels.length}`;
+    const am = $('whAmmo'); am.textContent = war.ammo < WAR.strikeAmmo ? `${war.ammo} · +1 DALAM ${Math.ceil(WAR.strikeRegen - war.regenT)}s` : `${war.ammo}`;
+    am.classList.toggle('warn', war.ammo <= 1);
+    // threat banner
+    const a = war.status === 'RUNNING' ? war.alert() : null;
+    const box = $('war-alert');
+    if (a) {
+        box.hidden = false;
+        box.classList.toggle('safe', a.defended === 0 && a.radarOn);
+        $('waTitle').textContent = a.radarOn ? `⚠ ${a.n} RUDAL DATANG` : `⚠ ${a.n} RUDAL DATANG · RADAR MATI`;
+        $('waSub').textContent = a.radarOn
+            ? (a.place ? `KE ${a.place} · ${Math.max(0, a.tti).toFixed(0)} DETIK` : (a.defended ? `${Math.max(0, a.tti).toFixed(0)} DETIK` : `JATUH DI LUAR WILAYAH · ${Math.max(0, a.tti).toFixed(0)} DETIK`))
+            : 'TITIK JATUH TIDAK DIKETAHUI';
+        if (a.n > warUI.beeped) playThreatBeep();
+        if (a.defended > 0 && state.elapsed - warUI.siren > 28) { warUI.siren = state.elapsed; playSiren(7); }
+        warUI.beeped = a.n;
+    } else { box.hidden = true; warUI.beeped = 0; }
+    // messages from the war (one at a time so they can be read)
+    warUI.evT -= 0.1;
+    if (war.events.length && warUI.evT <= 0) { const e = war.events.shift(); toast(e.text, e.warn); warUI.evT = 1.4; }
+    // coaching for the first minutes
+    if (warUI.step === 0 && war.detections.length) { warUI.step = 1; setHint(2, (isTouch ? 'KETUK' : 'KLIK') + ' ◆ MERAH DI PETA: PELUNCUR MUSUH YANG BARU MENEMBAK. BALAS SEKARANG SEBELUM MEREKA PINDAH'); }
+    else if (warUI.step === 1 && war.used > 0) { warUI.step = 2; setHint(3, 'RUDAL SERANG TERBATAS DAN TERISI PELAN. PENCEGAT: AUTO MENEMBAK SENDIRI, MANUAL HEMAT · TOMBOL CEGAT' + (isTouch ? '' : ' (I)')); hintT = 10; }
+}
+
+function updateWar(dt) {
+    const war = state.war;
+    if (!war) return;
+    const before = war.status;
+    war.update(dt);
+    if (before === 'RUNNING' && war.status !== 'RUNNING') {
+        setHint(null);
+        $('btn-fire').disabled = true;
+        toast(war.status === 'WIN' ? 'MENANG · ' + war.reason : 'KALAH · ' + war.reason, war.status !== 'WIN');
+    }
+    if (war.status !== 'RUNNING' && !resultShown && state.elapsed - war.endT > 5) { resultShown = true; openWarResult(); }
+}
+
+function openWarResult() {
+    const war = state.war, ok = war.status === 'WIN';
+    $('rTitle').textContent = 'MODE PERANG';
+    $('rName').textContent = `${war.enemyKills} PELUNCUR MUSUH · ${war.intercepts} INTERSEPSI`;
+    const out = $('rOutcome'); out.textContent = ok ? 'MENANG' : 'KALAH'; out.classList.toggle('fail', !ok);
+    $('rReason').textContent = war.reason;
+    const n = ok ? war.result.stars : 0;
+    $('rStars').innerHTML = [0, 1, 2].map(k => k < n ? '★' : '<span class="off">★</span>').join('');
+    $('rAmmo').textContent = `${war.used}`;
+    $('rTime').textContent = fmtTime(war.time);
+    $('rCiv').textContent = war.civLost;
+    $('rScore').textContent = ok ? war.result.score : '—';
+    $('rRecord').textContent = ok && war.result.record ? (war.result.prevBest > 0 ? 'REKOR BARU' : 'SKOR TERSIMPAN') : '';
+    $('r-next').hidden = true;
+    $('r-retry').classList.remove('alt');
+    showCard('mresult');
 }
 
 // ---------------------------------------------------------------- world
@@ -230,6 +358,7 @@ const hooks = {
         } else W.explosions.detonate(p, wh.scale, { direct: hit, W: wh.W, kind: inside ? 'structure' : 'ground' });
         state.lastImpact = { p: p.clone(), t: state.elapsed };
         state.impacts++;
+        if (m.enemy && state.war) state.war.onEnemyImpact(p);
     },
     // airburst fuze fired (nuclear RV at its burst height, thermobaric rocket above the ground)
     onAirburst: (p, m) => {
@@ -250,6 +379,7 @@ const hooks = {
         playSeparation(p.x, p.y, p.z);
         W.lights.flash(p.x, p.y, p.z, 0xffe2b8, 9000, 160, 0.25, 'flash');
         W.subs.dispense(p, v, m.spec.cluster, (a, b) => W.targets.hitTest(a, b, null));
+        if (m.enemy && state.war) state.war.onEnemyImpact(m.target);
         state.lastImpact = { p: m.target.clone(), t: state.elapsed + 2 };
         state.impacts++;
     },
@@ -298,9 +428,11 @@ function pickTarget(x, z) {
     playUIClick(1800);
     // in a mission, prefer the open objective under the cursor over anything else nearby
     const run = state.mission;
+    const det = state.war ? state.war.detectionNear(x, z, 70) : null;
     let s = run ? W.targets.nearest(x, z, 26, (c) => run.isOpenTarget(c)) : null;
-    if (!s) s = W.targets.nearest(x, z, 70);
-    if (s) { x = s.center.x; z = s.center.z; state.targetName = `${s.compound.name} · ${s.civilian ? 'RUMAH WARGA' : TYPE_NAME[s.type]}`; }
+    if (!s && !det) s = W.targets.nearest(x, z, 70);
+    if (det) { x = det.x; z = det.z; s = null; state.targetName = `${det.tel.name} · TERDETEKSI ${Math.round(state.war.time - det.t)} s LALU`; }
+    else if (s) { x = s.center.x; z = s.center.z; state.targetName = `${s.compound.name} · ${s.civilian ? 'RUMAH WARGA' : TYPE_NAME[s.type]}`; }
     else state.targetName = `GRID ${Math.round(x * CFG.DISPLAY_SCALE / 1000)} / ${Math.round(-z * CFG.DISPLAY_SCALE / 1000)}`;
     const R = Math.hypot(x - W.batteryCenter.x, z - W.batteryCenter.z);
     if (R < 140) { toast('SASARAN TERLALU DEKAT DENGAN BATERAI', true); return; }
@@ -308,8 +440,10 @@ function pickTarget(x, z) {
     state.targetCivilian = !!(s && s.civilian);
     $('tgtLbl').textContent = `${state.targetName} · ${(R * CFG.DISPLAY_SCALE / 1000).toFixed(0)} km`;
     $('tgtLbl').classList.toggle('civ', state.targetCivilian);
-    $('btn-fire').disabled = !!(run && run.status !== 'RUNNING');
-    if (state.targetCivilian) toast('PERINGATAN · SASARAN SIPIL', true);
+    $('btn-fire').disabled = !!(run && run.status !== 'RUNNING') || !!(state.war && state.war.status !== 'RUNNING');
+    if (state.war && state.war.isDefended(state.target)) toast('PERINGATAN · WILAYAH SENDIRI', true);
+    else if (det) toast('PELUNCUR MUSUH TERKUNCI · TEMBAK SEKARANG');
+    else if (state.targetCivilian) toast('PERINGATAN · SASARAN SIPIL', true);
     else toast(run && s && run.isOpenTarget(s) ? 'SASARAN MISI TERKUNCI' : 'SASARAN TERKUNCI');
     if (isTouch && $('map-panel').classList.contains('open')) setTimeout(() => $('map-panel').classList.remove('open'), 350);
 }
@@ -323,6 +457,12 @@ function fire() {
         if (state.count > run.ammo) setCount(run.ammo);
         run.spend(state.count);
     }
+    const war = state.war;
+    if (war) {
+        if (war.status !== 'RUNNING') return;
+        if (war.ammo <= 0) { toast('RUDAL SERANG HABIS · TUNGGU ISI ULANG', true); return; }
+        if (state.count > war.ammo) setCount(war.ammo);
+    }
     playUIClick(600); playFireOrder();
     const spec = missileType(state.mtype);
     let warn = null;
@@ -333,7 +473,8 @@ function fire() {
         else if (db < info.rings[3].r) warn = `PERINGATAN: BATERAI DALAM RADIUS 1 psi · ${state.yieldKt} kt`;
     }
     const tg = scatterTargets(state.target, state.count, spec.scatter);
-    W.battery.fire(tg, spec.id);
+    if (!W.battery.fire(tg, spec.id)) { toast('PELUNCUR UNTUK RUDAL INI SUDAH HANCUR · GANTI TIPE', true); return; }
+    if (war) war.spend(state.count);
     for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
     toast(warn || `PERINTAH TEMBAK · ${state.count} × ${spec.short}${spec.nuclear ? ' · ' + state.yieldKt + ' kt' : ''}`, !!warn);
     if (run && run.ammo > 0 && state.count > run.ammo) setCount(run.ammo);
@@ -341,7 +482,7 @@ function fire() {
 
 function setCount(n) {
     const lim = missileType(state.mtype).maxSalvo || CFG.MAX_SALVO;
-    const max = Math.min(lim, state.mission ? Math.max(1, state.mission.ammo) : CFG.MAX_SALVO);
+    const max = Math.min(lim, state.mission ? Math.max(1, state.mission.ammo) : state.war ? Math.max(1, state.war.ammo) : CFG.MAX_SALVO);
     state.count = clamp(n, 1, Math.min(CFG.MAX_SALVO, max));
     $('countLbl').textContent = state.count;
 }
@@ -381,6 +522,8 @@ function bindUI() {
     $('btn-minus').addEventListener('click', () => { setCount(state.count - 1); playUIClick(); });
     $('btn-plus').addEventListener('click', () => { setCount(state.count + 1); playUIClick(); });
     bindMissionUI();
+    $('btn-auto').addEventListener('click', () => { if (!state.war) return; setAuto(!state.war.defense.auto); playUIClick(); toast(state.war.defense.auto ? 'PENCEGAT OTOMATIS' : 'PENCEGAT MANUAL · TEKAN CEGAT'); });
+    $('btn-intercept').addEventListener('click', manualIntercept);
     W.weapons = new WeaponPanel($('wpn-box'), (id) => { setType(id); playUIClick(1200); toast(`RUDAL · ${missileType(id).name}`); },
         (y) => { state.yieldKt = y; localStorage.setItem('balistik.yield', y); W.weapons.set(state.mtype, y); playUIClick(900); toast(`DAYA LEDAK · ${y} kt`); });
     // compact HUD: the status panel folds to a few lines, the map folds to its header, H hides
@@ -429,6 +572,8 @@ function bindUI() {
         if (!$('mission-ui').hidden) return;
         if (e.code === 'KeyF' || (e.code === 'Space' && W.rig.mode !== 'PLAYER')) fire();
         if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
+        if (e.code === 'KeyI') manualIntercept();
+        if (e.code === 'KeyO' && state.war) { setAuto(!state.war.defense.auto); toast(state.war.defense.auto ? 'PENCEGAT OTOMATIS' : 'PENCEGAT MANUAL · TEKAN I / CEGAT'); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
         if (e.code === 'KeyH') { document.body.classList.toggle('hud-off'); toast(document.body.classList.contains('hud-off') ? 'HUD DISEMBUNYIKAN · H' : 'HUD TAMPIL'); }
         if (e.code === 'KeyN') { setWx(WEATHER_ORDER[(WEATHER_ORDER.indexOf(ENV.id) + 1) % WEATHER_ORDER.length]); toast(`CUACA · ${ENV.w.name} · ${ENV.w.T}°C · ANGIN ${ENV.w.wind} m/s`); }
@@ -456,9 +601,9 @@ function updateHUD(force) {
     const h = state.time * 24, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
     $('timeLbl').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     const bh = W.battery.tels.map(t => {
-        const cls = t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy';
+        const cls = t.dead ? 'dead' : t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy';
         const typ = t.family === 'TEL' ? (t.missile ? missileType(t.missile.spec.id).short : '—') : missileType(t.type).short;
-        return `<div class="row ${t.family === state.focusFam ? 'focus' : 'dim'}"><span class="k">${t.name}<em>${typ}</em></span><span class="${cls}">${t.statusText}${t.queue.length ? ' · ' + t.queue.length : ''}</span></div>`;
+        return `<div class="row ${t.family === state.focusFam ? 'focus' : 'dim'}"><span class="k">${t.name}<em>${typ}</em></span><span class="${cls}">${t.dead ? 'HANCUR' : t.statusText + (t.queue.length ? ' · ' + t.queue.length : '')}</span></div>`;
     }).join('');
     if ($('battery').innerHTML !== bh) $('battery').innerHTML = bh;
     W.weapons.update(W.battery);
@@ -468,10 +613,11 @@ function updateHUD(force) {
     const [s0, d0] = windText(10), [s1, d1] = windText(700);
     $('windLbl').textContent = `${s0.toFixed(1)} m/s ↓${d0.toFixed(0).padStart(3, '0')}° · ATAS ${s1.toFixed(0)} m/s ↓${d1.toFixed(0).padStart(3, '0')}°`;
     // phones: one compact launcher row (a square per TEL) instead of three status lines
-    const ready = W.battery.tels.filter(t => t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL').length;
-    $('telDots').innerHTML = W.battery.tels.map(t => `<i class="${t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy'}${t.family === state.focusFam ? '' : ' dim'}"></i>`).join('') + `<b>${ready}/${W.battery.tels.length} SIAP</b>`;
+    const ready = W.battery.tels.filter(t => !t.dead && (t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL')).length;
+    $('telDots').innerHTML = W.battery.tels.map(t => `<i class="${t.dead ? 'dead' : t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy'}${t.family === state.focusFam ? '' : ' dim'}"></i>`).join('') + `<b>${ready}/${W.battery.tels.length} SIAP</b>`;
     const st = W.targets.stats; $('killLbl').textContent = `${st.destroyed}/${st.total}`;
     updateMissionHUD();
+    updateWarHUD();
     // telemetry always sits under the status panel, whose height changes with the mission
     const tl = $('hud-tl');
     $('telemetry').style.top = `${tl.offsetTop + tl.offsetHeight + 8}px`;
@@ -616,7 +762,8 @@ function closeMenu() {
 }
 function pauseForMenu() {
     // pause a running mission while its menu is open so the clock does not run
-    if (state.inGame && state.mission && state.mission.status === 'RUNNING' && !state.paused) { state.menuPaused = true; state.paused = true; }
+    const run = state.mission || state.war;
+    if (state.inGame && run && run.status === 'RUNNING' && !state.paused) { state.menuPaused = true; state.paused = true; }
 }
 
 function openList() {
@@ -629,7 +776,10 @@ function openList() {
         return `<button class="m-mission" data-i="${i}" ${open ? '' : 'disabled'}><span class="n">MISI ${i + 1}${open ? '' : ' · TERKUNCI'}</span><span class="t">${m.name}</span><span class="a">${m.area} · ${TOD_NAMES[m.tod]}</span><span class="s">${stars}</span></button>`;
     }).join('');
     $('m-close').hidden = !state.inGame;
-    $('m-close').textContent = state.mission && state.mission.status === 'RUNNING' ? 'LANJUTKAN' : 'TUTUP';
+    const cur = state.mission || state.war;
+    $('m-close').textContent = cur && cur.status === 'RUNNING' ? 'LANJUTKAN' : 'TUTUP';
+    const wb = loadWarBest();
+    $('m-war').textContent = wb ? `MODE PERANG · ★ ${wb.stars}` : 'MODE PERANG';
     showCard('mlist');
 }
 
@@ -678,12 +828,13 @@ function bindMissionUI() {
     $('btn-menu').addEventListener('click', () => { playUIClick(); openList(); });
     $('mGrid').addEventListener('click', (e) => { const b = e.target.closest('.m-mission'); if (b && !b.disabled) { playUIClick(1400); openBrief(+b.dataset.i); } });
     $('m-free').addEventListener('click', () => { playUIClick(); startFree(); });
+    $('m-war').addEventListener('click', () => { playUIClick(); startWar(); });
     $('m-close').addEventListener('click', () => { playUIClick(); closeMenu(); });
     $('b-back').addEventListener('click', () => { playUIClick(); openList(); });
     $('b-start').addEventListener('click', () => { ensureAudio(); playUIClick(600); startMission(state.briefIdx); });
     $('r-list').addEventListener('click', () => { playUIClick(); openList(); });
     $('r-view').addEventListener('click', () => { playUIClick(); closeMenu(); });
-    $('r-retry').addEventListener('click', () => { playUIClick(); startMission(state.mission.index); });
+    $('r-retry').addEventListener('click', () => { playUIClick(); if (state.war) startWar(); else startMission(state.mission.index); });
     $('r-next').addEventListener('click', () => { playUIClick(); startMission(state.mission.index + 1); });
 }
 
@@ -772,6 +923,7 @@ function simulate(dt) {
     }
     setAmbient(W.sky.nightness, clamp(W.rig.shake, 0, 1));
     W.missiles.update(dt, t, hooks);
+    if (state.war) { state.war.enemy.update(dt, t, night); updateWar(dt); }
     for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.rocketBurning) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
     W.subs.update(dt, t);
     W.nukes.update(dt);
@@ -820,7 +972,8 @@ function simulate(dt) {
         updateHUD();
         W.map.draw(0.1, {
             battery: W.batteryCenter, compounds: W.targets.compounds, missiles: W.missiles.flying, impacts: W.explosions.mapMarks,
-            target: state.target, tels: W.battery.tels.map(t => t.worldPos), cam: camera.position, mission: state.mission,
+            target: state.target, tels: W.battery.tels.map(t => ({ x: t.worldPos.x, z: t.worldPos.z, dead: !!t.dead })), cam: camera.position, mission: state.mission,
+            war: state.war ? state.war.mapInfo() : null,
             nukes: W.nukes.list.map(n => ({ x: n.p.x, z: n.p.z, info: n.info, t: n.t, front: Math.sqrt(Math.max(0, n.shock.radius() ** 2 - n.hob ** 2)) })),
             nukePreview: missileType(state.mtype).nuclear && state.target ? { x: state.target.x, z: state.target.z, info: nukeRings(state.yieldKt) } : null,
             camYaw: Math.atan2(-new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).x, -new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).z),
@@ -837,7 +990,7 @@ window.addEventListener('resize', () => {
 });
 // expose for debugging / automated checks
 window.__balistik = {
-    get W() { return W; }, state, fire, pickTarget, setTime, startMission, startFree, openList, MISSIONS,
+    get W() { return W; }, state, fire, pickTarget, setTime, startMission, startFree, startWar, manualIntercept, openList, MISSIONS,
     audio: { getSPL, setAudioLayout, audioLayouts, getAudioLayout, maxOutputChannels },
     // advance the simulation deterministically (used for automated visual checks)
     step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); W.post.render(dt, state.elapsed, 0, W.sky.nightness, postFx()); },

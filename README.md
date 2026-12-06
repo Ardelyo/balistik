@@ -20,6 +20,17 @@ Ada dua mode permainan: **Mode Misi** (enam misi bertahap dengan sasaran, rudal 
 - **Penanda sasaran**: chevron merah di atas setiap sasaran misi yang belum hancur, dan kotak merah berkedip di peta taktis.
 - **Progres tersimpan** di browser (bintang, skor terbaik, waktu terbaik). Menu misi menjeda jam misi.
 
+### Mode Perang (duel real-time)
+Musuh kini membalas. Baterai musuh di utara (3 TEL 8×8 dan 1 peluncur roket) menembakkan rudal yang sama ke **wilayah kita di selatan**: Kota Surya, Kota Bahari, Pangkalan Garuda dengan radarnya, tiga situs pencegat, tiga CIWS, dan baterai TEL kita.
+- **AI musuh**: memilih sasaran berdasarkan nilainya (radar dan pertahanan udara dulu, lalu peluncur, lalu kota makin sering seiring waktu). Musuh menembak salvo terkoordinasi untuk menjenuhkan pertahanan, dan setelah menembak **pindah posisi** (*shoot and scoot*).
+- **Radar**: melacak rudal datang dan menggambar titik jatuh perkiraan di peta (X merah dengan hitungan detik). Peluncur musuh **terdeteksi saat menembak** (◆ merah). Ketuk ◆ untuk mengunci posisi dan membalas sebelum mereka pindah. Bila radar hancur, pertahanan buta: tidak ada prediksi titik jatuh, dan pencegat hanya memakai pelacakan optik (peluang kena ×0,4).
+- **Pencegat (SAM)**: diluncurkan dari kanister, terbang dengan pemanduan pengejaran prediktif, dan meledak oleh sumbu jarak dekat. Peluang kena bergantung tipe sasaran: balistik 0,7, luncur hipersonik 0,35, jelajah 0,85, roket 0,8. Mode **AUTO** menembak dua pencegat per rudal yang mengarah ke wilayah berpenghuni dan mengabaikan rudal yang jatuh di luar. Mode **MANUAL** (tombol CEGAT / `I`) lebih hemat. Cadangan pencegat terbatas dan diisi pelan oleh konvoi.
+- **CIWS**: senapan jarak dekat dengan peluru pelacak, lapis terakhir yang kuat melawan roket dan rudal jelajah.
+- **Sumber daya**: rudal serang kita terbatas (14) dan bertambah satu tiap 40 detik.
+- **Kerusakan**: kendaraan dan situs pertahanan memakai jarak berskala Z = R/W^⅓ dari setiap ledakan. Kota memakai bangunan yang bisa runtuh per sel. Hancurkan radar musuh di Radar Delta untuk membuat tembakan musuh lebih meleset.
+- **Menang**: semua peluncur musuh hancur, atau stok rudal musuh habis. **Kalah**: lebih dari 50% kota hancur, atau semua peluncur kita hancur. Bintang: menang, kota ≥ 85%, dan selesai ≤ 8 menit.
+- Kontrol: `I` cegat manual, `O` ganti AUTO/MANUAL.
+
 ### Tipe rudal dan peluncur
 Pilih tipe di panel **PERSENJATAAN** (atau tekan **R**). Peluncur yang membawa tipe itu disorot di panel baterai. Semua desain generik dan orisinal. Parameternya ada di `src/game/missileTypes.js`.
 

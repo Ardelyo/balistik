@@ -29,12 +29,13 @@
             <p id="boot-status" class="status">MEMUAT ASET…</p>
             <div class="boot-modes">
                 <button id="boot-mission" class="boot-cta" disabled>MODE MISI</button>
+                <button id="boot-war" class="boot-cta war" disabled>MODE PERANG</button>
                 <button id="boot-btn" class="boot-cta alt" disabled>MODE BEBAS</button>
             </div>
             <p id="boot-progress" class="boot-progress"></p>
             <div class="hints desk">
                 <span><b>SERET</b> LIHAT</span><span><b>WASD</b> GERAK</span><span><b>Q/E</b> NAIK/TURUN</span>
-                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>R</b> GANTI RUDAL</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span><span><b>N</b> CUACA</span><span><b>H</b> SEMBUNYIKAN HUD</span><span><b>6</b>/<b>P</b> PEMAIN</span>
+                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>R</b> GANTI RUDAL</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span><span><b>N</b> CUACA</span><span><b>H</b> SEMBUNYIKAN HUD</span><span><b>6</b>/<b>P</b> PEMAIN</span><span><b>I</b> CEGAT</span><span><b>O</b> PENCEGAT AUTO</span>
             </div>
             <div class="hints touch">
                 <span><b>SERET</b> LIHAT</span><span><b>CUBIT</b> ZOOM</span><span><b>JOYSTICK</b> GERAK (KAMERA BEBAS)</span>
@@ -66,6 +67,14 @@
                 <div id="mhObj"></div>
                 <div class="row"><span class="k">RUDAL TERSISA</span><span id="mhAmmo">0</span></div>
                 <div class="row" id="mhCivRow"><span class="k">KORBAN SIPIL</span><span id="mhCiv">0</span></div>
+            </div>
+            <div id="whud" hidden>
+                <div class="mhud-title"><span>PERANG</span><span id="whClock">0:00</span></div>
+                <div id="whCities"></div>
+                <div class="row"><span class="k">RADAR</span><span id="whRadar">AKTIF</span></div>
+                <div class="row"><span class="k">PENCEGAT</span><span id="whSam">0</span></div>
+                <div class="row"><span class="k">PELUNCUR MUSUH</span><span id="whEnemy">0/0</span></div>
+                <div class="row"><span class="k">RUDAL SERANG</span><span id="whAmmo">0</span></div>
             </div>
             <div class="row" id="wxRow"><span class="k">CUACA</span><span id="wxLbl">—</span></div>
             <div class="row" id="windRow"><span class="k">ANGIN</span><span id="windLbl">—</span></div>
@@ -112,6 +121,7 @@
             <div id="fpvLost" hidden><b>SINYAL HILANG</b><span>TELEMETRI TERPUTUS · DAMPAK TERKONFIRMASI</span></div>
         </div>
         <div id="toast"></div>
+        <div id="war-alert" hidden><b id="waTitle">RUDAL DATANG</b><span id="waSub"></span></div>
 
         <div id="joy"><div id="joy-knob"></div></div>
 
@@ -136,6 +146,10 @@
                 </div>
                 <button id="btn-fire" disabled>TEMBAK</button>
             </div>
+            <div id="war-def" hidden>
+                <button id="btn-auto" class="def-btn on" title="Pencegat otomatis (O)">PENCEGAT · <b id="autoLbl">AUTO</b></button>
+                <button id="btn-intercept" class="def-btn fire" title="Tembak satu pencegat ke ancaman terdekat (I)">CEGAT</button>
+            </div>
         </div>
     </div>
 
@@ -145,6 +159,7 @@
             <div class="m-head"><span>PILIH MISI</span><span id="mStars">★ 0/18</span></div>
             <div class="m-body"><div id="mGrid"></div></div>
             <div class="m-actions">
+                <button class="m-btn alt" id="m-war">MODE PERANG</button>
                 <button class="m-btn alt" id="m-free">MODE BEBAS</button>
                 <button class="m-btn alt" id="m-close">LANJUTKAN</button>
             </div>

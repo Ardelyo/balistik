@@ -419,6 +419,13 @@ export class TEL {
 export class Battery {
     constructor(scene, opts) {
         const yaw = -Math.PI / 2 + 0.25; // trucks face north-ish (toward -Z)
+        // a custom layout (enemy battery): [{ kind: 'TEL' | 'KJ' | 'RA', x, z, yaw, name }]
+        if (opts.layout) {
+            const C = { TEL, KJ: CanisterLauncher, RA: RocketLauncher };
+            this.tels = opts.layout.map(l => new C[l.kind](scene, l.x, l.z, l.yaw, { ...opts, name: l.name, type: l.type }));
+            for (const t of this.tels) t.family = t.kind || 'TEL';
+            return;
+        }
         this.tels = [
             new TEL(scene, 0, 40, yaw, { ...opts, name: 'TEL-1' }),
             new TEL(scene, -32, 58, yaw + 0.12, { ...opts, name: 'TEL-2' }),
@@ -430,17 +437,19 @@ export class Battery {
         for (const t of this.tels) t.family = t.kind || 'TEL';
     }
     set onLaunch(fn) { for (const t of this.tels) t.onLaunch = fn; }
-    launchersFor(type) { const fam = missileType(type).launcher; return this.tels.filter(t => t.family === fam); }
+    launchersFor(type) { const fam = missileType(type).launcher; return this.tels.filter(t => t.family === fam && !t.dead); }
     fire(targets, type) {
         // distribute rounds across the launchers that carry this type, ripple-fire with stagger
         const L = this.launchersFor(type);
+        if (!L.length) return 0;
         targets.forEach((tg, i) => {
             const tel = L[i % L.length];
             const stagger = L.length > 1 && i < L.length ? i * 1.4 : 0;
             tel.order(tg, stagger + (tel.family === 'TEL' ? rand(0, 0.4) : 0), type);
         });
+        return targets.length;
     }
-    update(dt, t, night) { for (const tel of this.tels) tel.update(dt, t, night); }
+    update(dt, t, night) { for (const tel of this.tels) if (!tel.dead) tel.update(dt, t, night); }
     get queued() { return this.tels.reduce((a, t) => a + t.queue.length, 0); }
 }
 

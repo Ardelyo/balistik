@@ -751,3 +751,67 @@ export function setAmbient(nightness, quiet = 0) {
     ambient.crickets.gain.setTargetAtTime(0.006 * nightness * (1 - quiet), t, 0.8);
     ambient.wind.gain.setTargetAtTime(0.03 + 0.015 * (1 - nightness), t, 1.5);
 }
+
+// ---- war mode ------------------------------------------------------------------------------
+// Air-raid siren: a slow rising and falling wail in the diffuse bed (heard everywhere in the
+// defended area, not a point source).
+export function playSiren(dur = 7) {
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.07, t0 + 0.8); g.gain.setValueAtTime(0.07, t0 + dur - 1.2); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1900;
+    lp.connect(g); g.connect(bedIn);
+    for (const [det, type] of [[0, 'sawtooth'], [6, 'square']]) {
+        const o = ctx.createOscillator(); o.type = type; o.detune.value = det;
+        o.frequency.setValueAtTime(260, t0);
+        for (let k = 0; k < dur; k += 3.5) {
+            o.frequency.linearRampToValueAtTime(610, t0 + k + 1.6);
+            o.frequency.linearRampToValueAtTime(300, t0 + k + 3.5);
+        }
+        const og = ctx.createGain(); og.gain.value = type === 'square' ? 0.25 : 0.5;
+        o.connect(og); og.connect(lp); o.start(t0); o.stop(t0 + dur + 0.1);
+    }
+}
+
+// Radar warning: two short high beeps in the bed (new inbound track)
+export function playThreatBeep() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (const dt of [0, 0.16]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1760;
+        env(g, t + dt, 0.005, 0.045, 0.1);
+        o.connect(g); g.connect(bedIn); o.start(t + dt); o.stop(t + dt + 0.12);
+    }
+}
+
+// Interceptor leaving its canister: a hard crack and a rushing roar that fades as it climbs
+export function playInterceptorLaunch(x, y, z) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.motor - 8, life: 2.6, lfe: 0.35, rev: 1.1 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const c = noise('white', false), cf = ctx.createBiquadFilter(), cg = ctx.createGain();
+    cf.type = 'bandpass'; cf.frequency.value = 1200; cf.Q.value = 0.6;
+    env(cg, t0, 0.002, 0.9, 0.18, 0.001);
+    c.connect(cf); cf.connect(cg); cg.connect(o.input); c.start(t0, Math.random()); c.stop(t0 + 0.25);
+    const n = noise('pink', false), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'lowpass'; f.frequency.setValueAtTime(5200, t0); f.frequency.exponentialRampToValueAtTime(900, t0 + 2.4);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.7, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0005, t0 + 2.5);
+    n.connect(f); f.connect(g); g.connect(o.input); n.start(t0, Math.random() * 2); n.stop(t0 + 2.6);
+}
+
+// CIWS burst: a continuous buzz-saw of rounds (~75 Hz fundamental at 4500 rds/min)
+export function playCIWS(x, y, z, dur = 1) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.jet - 4, life: dur + 0.2, lfe: 0.2, rev: 0.9 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const saw = ctx.createOscillator(); saw.type = 'sawtooth'; saw.frequency.value = 72 + Math.random() * 6;
+    const n = noise('white', false), am = ctx.createGain(); am.gain.value = 0;
+    saw.connect(am.gain); n.connect(am);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.5;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.8, t0 + 0.03); g.gain.setValueAtTime(0.8, t0 + dur - 0.05); g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
+    am.connect(f); f.connect(g); g.connect(o.input);
+    saw.start(t0); saw.stop(t0 + dur + 0.05); n.start(t0, Math.random()); n.stop(t0 + dur + 0.05);
+}
