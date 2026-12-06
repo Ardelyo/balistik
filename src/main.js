@@ -11,6 +11,7 @@ import { initParticles, updateParticles, FX } from './game/particles.js';
 import { MissileManager } from './game/arsenal.js';
 import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/missileTypes.js';
 import { Rain } from './engine/rain.js';
+import { Nukes, nukeHOB, nukeRings } from './game/nuclear.js';
 import { Submunitions } from './game/submunitions.js';
 import { WeaponPanel } from './ui/weaponPanel.js';
 import { Battery, scatterTargets } from './game/launcher.js';
@@ -43,6 +44,7 @@ const state = {
     lastImpact: null, elapsed: 0, track: null, envT: -1,
     mission: null, inGame: false, menuPaused: false, impacts: 0,
     mtype: (() => { const v = localStorage.getItem('balistik.mtype'); return MISSILE_TYPES[v] ? v : DEFAULT_TYPE; })(),
+    yieldKt: (() => { const v = parseFloat(localStorage.getItem('balistik.yield')); return [0.5, 2, 10].includes(v) ? v : 2; })(),
 };
 
 // a restart (new mission, retry) reloads the page so the world is rebuilt from scratch;
@@ -135,6 +137,15 @@ function buildWorld() {
     battery.onLaunch = (tel, model, target) => {
         const base = new THREE.Vector3(); model.root.getWorldPosition(base);
         const m = missiles.launch(model, null, target, base);
+        const sp = model.spec;
+        if (sp.nuclear) {
+            // airburst at the optimum height for the 5 psi range: aim the trajectory through it
+            m.yieldKt = state.yieldKt;
+            const hob = nukeHOB(m.yieldKt);
+            m.target.y = gnd(m.target.x, m.target.z) + hob;
+            m.burstAlt = m.target.y;
+        }
+        if (sp.thermobaric) m.burstAgl = sp.thermobaric.burst;
         m.engine = startEngine(base.x, base.y, base.z);
         playCountdownPip(base.x, base.y + 2, base.z, true);
         state.fired++;
@@ -157,7 +168,8 @@ function buildWorld() {
         subs.n = (subs.n || 0) + 1;
         explosions.detonate(p, b.S, { direct: hit, W: b.W, kind: inside ? 'structure' : 'bomblet', quiet: subs.n % 4 !== 1 });
     });
-    W = { subs, rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
+    const nukes = new Nukes({ scene, lights, terrain, targets, explosions, camera, onFlash, onShockArrive });
+    W = { subs, nukes, rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
     $('qLbl').textContent = Q.name.toUpperCase();
@@ -177,6 +189,12 @@ function onFlash(p, S) {
     }
 }
 const shockQueue = [];
+// a nuclear shock front reached the camera: the sound arrives with it (true propagation)
+function onShockArrive(p, kPa, kt) {
+    shockQueue.push({ t: state.elapsed, amp: clamp(kPa * 0.9, 0.8, 12) });
+    playExplosion(p.x, p.y, p.z, 2.5 + 2.2 * Math.pow(kt, 0.3));
+    if (kPa > 3) toast(`GELOMBANG KEJUT · ${(kPa / 6.895).toFixed(1)} psi`, kPa > 20);
+}
 function onShock(p, S, loud = 1) {
     const k = typeof loud === 'number' ? loud : (loud ? 1.5 : 1);
     const d = camera.position.distanceTo(p);
@@ -193,8 +211,36 @@ const hooks = {
         if (m.jet) { m.jet.stop(); m.jet = null; }
         const inside = hit && hit.structure && (hit.structure.type === 'building' || hit.structure.type === 'hangar');
         const wh = m.spec.warhead;
-        W.explosions.detonate(p, wh.scale, { direct: hit, W: wh.W, kind: inside ? 'structure' : 'ground' });
+        if (m.spec.penetrator) {
+            // Young's penetration equation (metric): D = 1.8e-5 · S · N · (m/A)^0.7 · (V − 30.5).
+            // S: target penetrability (hard dry soil ≈ 1.6–2.2, reinforced concrete ≈ 0.9),
+            // N: nose shape factor. Above ~450 m/s a steel case starts to deform and erode, so
+            // the useful impact speed is capped there.
+            const P = m.spec.penetrator;
+            const V = Math.min(450, m.vel.length() * CFG.DISPLAY_SCALE / 2.2);
+            const A = Math.PI * (P.dia / 2) ** 2;
+            const Sx = inside ? 0.9 : P.S;
+            const depth = clamp(1.8e-5 * Sx * P.N * Math.pow(P.mass / A, 0.7) * Math.max(0, V - 30.5), 0.5, 15);
+            const q = p.clone();
+            W.explosions.pending.push({ delay: P.delay, fn: () => {
+                const lam = W.explosions.buried(q, depth, wh.W, wh.scale, hit);
+                toast(`PENETRASI ${depth.toFixed(1)} m · λ ${lam.toFixed(2)}`);
+            } });
+        } else W.explosions.detonate(p, wh.scale, { direct: hit, W: wh.W, kind: inside ? 'structure' : 'ground' });
         state.lastImpact = { p: p.clone(), t: state.elapsed };
+        state.impacts++;
+    },
+    // airburst fuze fired (nuclear RV at its burst height, thermobaric rocket above the ground)
+    onAirburst: (p, m) => {
+        for (const k of ['engine', 'incoming', 'whistle', 'jet']) if (m[k]) { m[k].stop(true); m[k] = null; }
+        if (m.spec.nuclear) {
+            const n = W.nukes.detonate(p, m.yieldKt || 1);
+            state.lastNuke = n;
+            toast(`DETONASI NUKLIR · ${m.yieldKt} kt · ketinggian ${n.hob.toFixed(0)} m`, true);
+        } else if (m.spec.thermobaric) {
+            W.explosions.thermobaric(p, m.spec.thermobaric, null);
+        }
+        state.lastImpact = { p: m.target.clone().setY(gnd(m.target.x, m.target.z)), t: state.elapsed };
         state.impacts++;
     },
     // cluster dispenser opened: hand the bomblets to the submunition system
@@ -271,10 +317,17 @@ function fire() {
     }
     playUIClick(600); playFireOrder();
     const spec = missileType(state.mtype);
+    let warn = null;
+    if (spec.nuclear) {
+        const info = nukeRings(state.yieldKt);
+        const db = Math.hypot(W.batteryCenter.x - state.target.x, W.batteryCenter.z - state.target.z);
+        if (db < info.rings[1].r) warn = `BAHAYA: BATERAI DI DALAM RADIUS 5 psi (${info.rings[1].r.toFixed(0)} m)`;
+        else if (db < info.rings[3].r) warn = `PERINGATAN: BATERAI DALAM RADIUS 1 psi · ${state.yieldKt} kt`;
+    }
     const tg = scatterTargets(state.target, state.count, spec.scatter);
     W.battery.fire(tg, spec.id);
     for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
-    toast(`PERINTAH TEMBAK · ${state.count} × ${spec.short}`);
+    toast(warn || `PERINTAH TEMBAK · ${state.count} × ${spec.short}${spec.nuclear ? ' · ' + state.yieldKt + ' kt' : ''}`, !!warn);
     if (run && run.ammo > 0 && state.count > run.ammo) setCount(run.ammo);
 }
 
@@ -288,7 +341,7 @@ function setCount(n) {
 function setType(id) {
     state.mtype = missileType(id).id;
     localStorage.setItem('balistik.mtype', state.mtype);
-    W.weapons.set(state.mtype);
+    W.weapons.set(state.mtype, state.yieldKt);
     setCount(state.count);
     syncBatteryFocus();
 }
@@ -320,7 +373,15 @@ function bindUI() {
     $('btn-minus').addEventListener('click', () => { setCount(state.count - 1); playUIClick(); });
     $('btn-plus').addEventListener('click', () => { setCount(state.count + 1); playUIClick(); });
     bindMissionUI();
-    W.weapons = new WeaponPanel($('wpn-box'), (id) => { setType(id); playUIClick(1200); toast(`RUDAL · ${missileType(id).name}`); });
+    W.weapons = new WeaponPanel($('wpn-box'), (id) => { setType(id); playUIClick(1200); toast(`RUDAL · ${missileType(id).name}`); },
+        (y) => { state.yieldKt = y; localStorage.setItem('balistik.yield', y); W.weapons.set(state.mtype, y); playUIClick(900); toast(`DAYA LEDAK · ${y} kt`); });
+    // compact HUD: the status panel folds to a few lines, the map folds to its header, H hides
+    // everything; while a round flies under a cinematic camera the panels fade back
+    const fold = (el, key, on) => { el.classList.toggle('folded', on); localStorage.setItem(key, on ? '1' : '0'); };
+    fold($('hud-tl'), 'balistik.fold.tl', localStorage.getItem('balistik.fold.tl') !== '0');
+    fold($('map-panel'), 'balistik.fold.map', localStorage.getItem('balistik.fold.map') === '1');
+    $('hud-tl').querySelector('.brand').addEventListener('click', () => { fold($('hud-tl'), 'balistik.fold.tl', !$('hud-tl').classList.contains('folded')); playUIClick(); });
+    $('btn-mapfold').addEventListener('click', (e) => { e.stopPropagation(); fold($('map-panel'), 'balistik.fold.map', !$('map-panel').classList.contains('folded')); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
     setType(state.mtype);
     $('btn-cam').addEventListener('click', () => { W.rig.cycle(); syncCamLabel(); playUIClick(); });
     $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
@@ -353,6 +414,7 @@ function bindUI() {
         if (e.code === 'KeyF' || e.code === 'Space') fire();
         if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
+        if (e.code === 'KeyH') { document.body.classList.toggle('hud-off'); toast(document.body.classList.contains('hud-off') ? 'HUD DISEMBUNYIKAN · H' : 'HUD TAMPIL'); }
         if (e.code === 'KeyN') { setWx(WEATHER_ORDER[(WEATHER_ORDER.indexOf(ENV.id) + 1) % WEATHER_ORDER.length]); toast(`CUACA · ${ENV.w.name} · ${ENV.w.T}°C · ANGIN ${ENV.w.wind} m/s`); }
         if (e.code === 'KeyR') { setType(TYPE_ORDER[(TYPE_ORDER.indexOf(state.mtype) + 1) % TYPE_ORDER.length]); toast(`RUDAL · ${missileType(state.mtype).name}`); }
         if (e.code === 'KeyM') $('map-panel').classList.toggle('open');
@@ -377,6 +439,7 @@ function updateHUD(force) {
     }).join('');
     if ($('battery').innerHTML !== bh) $('battery').innerHTML = bh;
     W.weapons.update(W.battery);
+    document.body.classList.toggle('cine', (W.missiles.flying.length > 0 || W.nukes.active > 0) && (W.rig.mode === 'FOLLOW' || W.rig.mode === 'FPV' || W.rig.mode === 'TARGET'));
     const wtxt = `${ENV.w.name} · ${ENV.w.T}°C · ${ENV.w.p} hPa · ρ ${(ENV.rhoRatio * 1.225).toFixed(3)}`;
     if ($('wxLbl').textContent !== wtxt) $('wxLbl').textContent = wtxt;
     const [s0, d0] = windText(10), [s1, d1] = windText(700);
@@ -492,7 +555,7 @@ function updateMission() {
     const run = state.mission;
     if (!run) return;
     const before = run.status;
-    run.update({ now: state.elapsed, inFlight: W.missiles.flying.length + W.subs.active, queued: W.battery.queued, lastImpactT: state.lastImpact ? state.lastImpact.t : null });
+    run.update({ now: state.elapsed, inFlight: W.missiles.flying.length + W.subs.active + W.nukes.active, queued: W.battery.queued, lastImpactT: state.lastImpact ? state.lastImpact.t : null });
     updateHints();
     if (before === 'RUNNING' && run.status !== 'RUNNING') {
         $('btn-fire').disabled = true;
@@ -632,6 +695,7 @@ function loop() {
 function simulate(dt) {
     state.elapsed += dt;
     const t = state.elapsed;
+    ENV.now = t;
 
     // time of day: ease toward the selected preset
     if (state.timeTarget !== null) {
@@ -687,6 +751,7 @@ function simulate(dt) {
     W.missiles.update(dt, t, hooks);
     for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.rocketBurning) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
     W.subs.update(dt, t);
+    W.nukes.update(dt);
     W.rain.update(dt, t, camera, W.sky.dayness);
     W.explosions.update(dt, t);
     W.debris.update(dt);
@@ -727,6 +792,8 @@ function simulate(dt) {
         W.map.draw(0.1, {
             battery: W.batteryCenter, compounds: W.targets.compounds, missiles: W.missiles.flying, impacts: W.explosions.mapMarks,
             target: state.target, tels: W.battery.tels.map(t => t.worldPos), cam: camera.position, mission: state.mission,
+            nukes: W.nukes.list.map(n => ({ x: n.p.x, z: n.p.z, info: n.info, t: n.t, front: Math.sqrt(Math.max(0, n.shock.radius() ** 2 - n.hob ** 2)) })),
+            nukePreview: missileType(state.mtype).nuclear && state.target ? { x: state.target.x, z: state.target.z, info: nukeRings(state.yieldKt) } : null,
             camYaw: Math.atan2(-new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).x, -new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).z),
         });
     }

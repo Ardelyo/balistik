@@ -78,7 +78,14 @@ class TubeLauncher {
     get lastType() { return this.type; }
     get loaded() { return this.tubes.filter(tb => tb.model).length; }
     get capacity() { return this.tubes.length; }
-    order(target, delay = 0) { this.queue.push({ target: target.clone(), delay, type: this.type }); }
+    order(target, delay = 0, type) { this.queue.push({ target: target.clone(), delay, type: type || this.type }); }
+
+    // a different round was ordered: the loaded ones come out, the new type is loaded tube by tube
+    _swapType(type) {
+        for (const tb of this.tubes) if (tb.model) { this.cradle.remove(tb.model.root); tb.model.dispose && tb.model.dispose(); tb.model = null; }
+        this.type = type; this.spec = missileType(type);
+        this.reloadT = 0;
+    }
 
     _finish() {
         // beacon, jacks
@@ -162,9 +169,12 @@ class TubeLauncher {
             return Math.abs(this.azWant - this.az) < 0.004 && Math.abs(this.elWant - this.el) < 0.004;
         };
         const job = this.queue[0];
+        const swap = job && job.type !== this.type;
+        if (swap && st === 'READY') { this._go('STOW'); return; }
         if (st === 'TRAVEL') {
             if (job) {
-                if (job.delay > 0) job.delay -= dt;
+                if (swap) { this._swapType(job.type); this._go('RELOAD'); }
+                else if (job.delay > 0) job.delay -= dt;
                 else this._go(this.loaded ? 'DEPLOY' : 'RELOAD');
             }
         } else if (st === 'DEPLOY') {
@@ -189,7 +199,10 @@ class TubeLauncher {
             this.azWant = 0; this.elWant = 0;
             if (slew()) {
                 this.jackDown = clamp(this.jackDown - dt / 1.2, 0, 1);
-                if (this.jackDown <= 0) this._go(this.loaded < this.capacity ? 'RELOAD' : 'TRAVEL');
+                if (this.jackDown <= 0) {
+                    if (job && job.type !== this.type) this._swapType(job.type);
+                    this._go(this.loaded < this.capacity ? 'RELOAD' : 'TRAVEL');
+                }
             }
         } else if (st === 'RELOAD') {
             this.reloadT += dt;

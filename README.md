@@ -30,9 +30,21 @@ Pilih tipe di panel **PERSENJATAAN** (atau tekan **R**). Peluncur yang membawa t
 | **KB-11K KLASTER** | TEL 8×8 | Kepala dispenser membuka sekitar 150 m di atas sasaran dan menebar 20 bom kecil berpita. Titik buka digeser melawan angin sebesar perkiraan hanyutnya | 20 × 40 kg |
 | **HV-2 HIPERSONIK** | TEL 8×8 | Booster dengan lintasan rendah, lalu wahana luncur berbentuk baji yang terbang dengan gaya angkat (L/D 2,6), meliuk, dan menukik di akhir | 300 kg |
 | **KJ-3 JELAJAH** | Peluncur tabung (4 tabung miring) | Booster keluar dari tabung, sayap dan saluran udara membuka, lalu turbojet. Fisika 3-DOF: gaya angkat dari sudut serang, drag induksi, belok dengan memiringkan badan (*bank-to-turn*), mengikuti medan, rute memutar lewat *waypoint*, lalu *pop-up* dan menukik | 260 kg |
+| **NK-1 NUKLIR** | TEL 8×8 | Hulu ledak nuklir taktis dengan daya 0,5 / 2 / 10 kt (pilih di panel). Meledak di udara pada ketinggian burst optimum (≈ 230·W^⅓ m). Peringatan muncul bila baterai sendiri berada di dalam cincin 5 psi atau 1 psi | 0,5–10 kt |
+| **PB-9 PENEMBUS** | TEL 8×8 | Hulu ledak penembus bunker: menembus tanah dulu (persamaan Young, kedalaman bergantung kecepatan, massa, dan kekerasan tanah), lalu meledak terkubur dan membentuk kawah | 240 kg |
+| **TB-5 TERMOBARIK** | Peluncur roket | Dua tahap: awan aerosol bahan bakar disebar sekitar 7 m di atas tanah, lalu menyala setelah jeda singkat. Gelombang tekan panjang dan fase negatif kuat, sehingga merusak bangunan dari dalam | 110 kg bahan bakar |
 | **RA-300 ROKET** | Peluncur roket (8 tabung) | Roket artileri berpemandu satu badan dengan kemudi canard. Salvo beruntun tiap 0,65 detik | 90 kg |
 
 TEL otomatis mengganti rudal di erektor bila tipe yang diperintahkan berbeda.
+
+### Ledakan nuklir berbasis fisika
+Rumus mengikuti *The Effects of Nuclear Weapons* (Glasstone & Dolan) dan data Kingery–Bulmash. Semua ditampilkan di peta taktis sebagai cincin area terdampak, dengan pratinjau putus-putus sebelum tembak.
+- **Gelombang kejut** (`src/game/blast.js`): tekanan puncak dari kurva Mills, kecepatan muka gelombang dari relasi Rankine–Hugoniot, radius terhadap waktu diintegrasikan secara numerik, fase positif Friedlander, lalu fase negatif. Muka gelombang menambah kecepatan angin, sehingga asap, debu, hujan, bom kecil, dan rudal ikut terdorong.
+- **Kerusakan** terhitung per struktur saat muka gelombang tiba, bukan seketika. Durasi pulsa ikut dihitung: pulsa panjang dari daya besar memuat struktur secara kuasi-statis sehingga butuh tekanan puncak lebih kecil daripada pulsa pendek.
+- **Cincin**: bola api, 20 psi (struktur beton hancur), 5 psi (bangunan biasa runtuh), fluensi termal 8 cal/cm² (luka bakar tingkat tiga, api), 1 psi (kaca pecah).
+- **Panas**: dua denyut termal, bola api benda hitam, pembakaran dan jelaga pada target di jangkauan.
+- **Awan jamur**: tudung berputar (vorteks bola Hill), batang naik ditarik angin balik, kerucut kondensasi Wilson di udara lembap, dan dinding debu di tanah. Tinggi awan dari tabel Glasstone, hanyut terbawa angin lapisan atas.
+- Suara dan guncangan kamera tiba setelah jeda sesuai jarak ke pusat ledakan.
 
 ### Lingkungan dunia nyata (cuaca, angin, atmosfer)
 Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, PANAS, DINGIN. HUD menampilkan suhu, tekanan, densitas udara, dan angin permukaan serta angin di ketinggian. Peta taktis menampilkan mawar angin.
@@ -119,6 +131,8 @@ Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, P
 
 ### Antarmuka dan mobile
 - HUD bertema kaca amber: status baterai, telemetri (ketinggian, Mach, jarak, waktu terbang, indikator pemanasan re-entry), dan peta taktis dengan relief, cincin jarak, sapuan radar, dan jejak rudal.
+- **Ringkas**: panel status atas-kiri terlipat jadi dua baris (ketuk judulnya untuk membuka), peta bisa dilipat ke header-nya, dan semuanya memudar saat rudal terbang dengan kamera sinematik. Tombol `H` menyembunyikan seluruh HUD. Pilihan tersimpan di browser.
+- **Pemilih rudal ringkas**: satu bilah menampilkan tipe dan kesiapan peluncur. Ketuk untuk membuka kisi 9 tipe. Untuk rudal nuklir muncul pemilih daya ledak.
 - **Responsif**: di ponsel, peta menjadi bilah bawah yang bisa dibuka layar penuh. Tersedia tata letak potret dan lanskap, target sentuh minimal 44 px, dan dukungan *safe-area* (notch).
 - **Kontrol sentuh**: joystick virtual, geser untuk melihat, cubit untuk zoom.
 - **Kualitas grafis**: preset LOW, MEDIUM, dan HIGH (LOW otomatis di ponsel) dan resolusi adaptif untuk menjaga frame rate.
@@ -137,6 +151,7 @@ Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, P
 | Cuaca | `N` | Chip **CUACA** |
 | Tipe rudal | `R` | Panel **PERSENJATAAN** |
 | Peta | `M` | Tombol peta |
+| Sembunyikan / tampilkan HUD | `H` | (belum ada) |
 | Output audio (binaural, stereo, 5.1, 7.1) | Chip **AUDIO** | Chip **AUDIO** |
 | Daftar misi / jeda | `Esc` | Chip **☰ MISI** |
 

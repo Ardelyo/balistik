@@ -42,7 +42,7 @@ export const WEATHER_ORDER = ['CERAH', 'BERANGIN', 'BADAI', 'PANAS', 'DINGIN'];
 const OMEGA_EARTH = 7.2921e-5, TIME_COMPRESSION = 5;
 const BL_TOP = 150;            // boundary layer top (world m)
 export const ENV = {
-    id: 'CERAH', lat: -6.9,
+    id: 'CERAH', lat: -6.9, now: 0,
     rhoRatio: 1, scaleH: CFG.ATMOS_SCALE_HEIGHT, T0K: 302, sound: 343,
     mean: { x: 0, z: 0 },      // 10 m wind vector
     omega: { x: 0, y: 0, z: 0 },
@@ -100,9 +100,24 @@ function profile(h) {
     return top + ENV.w.jet / Math.max(1, ENV.w.wind) * (1 - Math.exp(-(hh - BL_TOP) / 900));
 }
 
-// Wind velocity (m/s, including the vertical component) at a point. x/z are optional; without them
-// the turbulence is sampled at the origin column.
+// Transient flow fields (blast waves, a nuclear cloud's vortex and afterwinds) add to the wind.
+// A field is an object with add(x, y, z, out); it removes itself when spent. ENV.now is the
+// simulation clock, set by the game loop.
+const FIELDS = [];
+export function addField(f) { FIELDS.push(f); }
+export function removeField(f) { const i = FIELDS.indexOf(f); if (i >= 0) FIELDS.splice(i, 1); }
+export function activeFields() { return FIELDS.length; }
+
+// Wind velocity (m/s, including the vertical component) at a point, ambient weather plus any
+// blast / cloud flow. x/z are optional; without them the turbulence is sampled at the origin column.
 export function windAt(y, t, out, x = 0, z = 0) {
+    windBase(y, t, out, x, z);
+    for (let i = FIELDS.length - 1; i >= 0; i--) if (FIELDS[i]) FIELDS[i].add(x, y, z, out);
+    return out;
+}
+
+// ambient wind only (weather), without transient fields
+export function windBase(y, t, out, x = 0, z = 0) {
     const W = ENV.w;
     const h = Math.max(0, y);
     const f = profile(h);

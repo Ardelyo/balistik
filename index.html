@@ -34,7 +34,7 @@
             <p id="boot-progress" class="boot-progress"></p>
             <div class="hints desk">
                 <span><b>SERET</b> LIHAT</span><span><b>WASD</b> GERAK</span><span><b>Q/E</b> NAIK/TURUN</span>
-                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>R</b> GANTI RUDAL</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span><span><b>N</b> CUACA</span>
+                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>R</b> GANTI RUDAL</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span><span><b>N</b> CUACA</span><span><b>H</b> SEMBUNYIKAN HUD</span>
             </div>
             <div class="hints touch">
                 <span><b>SERET</b> LIHAT</span><span><b>CUBIT</b> ZOOM</span><span><b>JOYSTICK</b> GERAK (KAMERA BEBAS)</span>
@@ -48,7 +48,7 @@
     <!-- HUD -->
     <div id="hud" hidden>
         <div id="hud-tl" class="panel">
-            <div class="brand">KOMANDO BALISTIK</div>
+            <div class="brand" title="Lipat / buka panel">KOMANDO BALISTIK <span class="fold-car">▾</span></div>
             <div class="row" id="timeRow"><span class="k">WAKTU</span><span id="timeLbl">--:--</span></div>
             <div id="battery"></div>
             <div class="row" id="batteryMini"><span class="k">PELUNCUR</span><span id="telDots"></span></div>
@@ -111,6 +111,7 @@
             <div id="hint" hidden><span id="hintStep"></span><span id="hintText"></span></div>
             <div id="map-header">
                 <span>PETA TAKTIS</span>
+                <button id="btn-mapfold" class="icon-btn" aria-label="Lipat peta" title="Lipat peta">▁</button>
                 <button id="btn-map" class="icon-btn" aria-label="Perbesar peta">⤢</button>
             </div>
             <div id="map-wrap">

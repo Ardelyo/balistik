@@ -116,6 +116,30 @@ export class TacticalMap {
             g.fillText(`${Math.hypot(_w.x, _w.z).toFixed(0)} m/s`, cx, cy + R + 7 * k);
             g.textAlign = 'left';
         }
+        // nuclear effect rings: preview around the selected aim point, live rings around a burst
+        // (the shock front's ground position is drawn as it runs outward)
+        const ringSet = (o, live) => {
+            const [nx, ny] = this.w2m(o.x, o.z);
+            g.font = `${5.5 * k}px ui-monospace, monospace`;
+            for (const rg of o.info.rings) {
+                const r = rg.r / CFG.MAP_WORLD * S; if (r < 1) continue;
+                g.setLineDash(live ? [] : [3 * k, 3 * k]); g.lineWidth = (live ? 1.3 : 1) * k;
+                g.strokeStyle = `rgba(${rg.col},${live ? 0.85 : 0.6})`;
+                g.fillStyle = `rgba(${rg.col},${live ? 0.07 : 0.035})`;
+                g.beginPath(); g.arc(nx, ny, r, 0, Math.PI * 2); g.fill(); g.stroke();
+                g.fillStyle = `rgba(${rg.col},0.9)`;
+                g.fillText(rg.kPa ? `${(rg.kPa / 6.895).toFixed(0)} psi` : 'TERMAL', nx + r * 0.71 + 2, ny - r * 0.71);
+            }
+            g.setLineDash([]);
+            const fr = o.info.fireball / CFG.MAP_WORLD * S;
+            g.fillStyle = 'rgba(255,240,200,0.8)'; g.beginPath(); g.arc(nx, ny, Math.max(1.5 * k, fr), 0, Math.PI * 2); g.fill();
+            if (live && o.front > 0 && o.front < o.info.rings[3].r * 1.5) {
+                g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2 * k;
+                g.beginPath(); g.arc(nx, ny, o.front / CFG.MAP_WORLD * S, 0, Math.PI * 2); g.stroke();
+            }
+        };
+        if (state.nukePreview) ringSet(state.nukePreview, false);
+        for (const n of state.nukes || []) ringSet(n, true);
         // missile tracks
         const live = new Set();
         for (const m of state.missiles) {

@@ -171,14 +171,16 @@ export class Terrain {
     //  rocks  > 60 kPa thrown as debris, > 22 kPa shoved and tipped away from the burst
     //  scrub  > 120 kPa vaporised, > 30 kPa flattened away from the burst and burnt (some
     //         keep burning), > 10 kPa scorched
-    blast(x, z, W, onRock, onFire) {
+    // rMin/rMax: optional ring (a large blast is applied band by band as its front sweeps out)
+    blast(x, z, W, onRock, onFire, rMin = 0, rMax = Infinity) {
+        const cw = Math.cbrt(W), rockR = Math.min(rMax, Math.max(120, 7 * cw)), bushR = Math.min(rMax, Math.max(160, 12 * cw));
         const m = _m4, q = _q4, s = _s4, v = _v4;
         let rocksDirty = false, bushDirty = false;
         for (let i = 0; i < this.rockData.length; i++) {
             const r = this.rockData[i];
             if (r.state === 2) continue;
             const dx = r.x - x, dz = r.z - z, d = Math.hypot(dx, dz);
-            if (d > 120) continue;
+            if (d > rockR || d < rMin) continue;
             const ps = overpressure(d, W);
             if (ps < 22) continue;
             const ux = dx / (d || 1), uz = dz / (d || 1);
@@ -201,7 +203,7 @@ export class Terrain {
             const b = this.bushData[i];
             if (b.state === 3) continue;
             const dx = b.x - x, dz = b.z - z, d = Math.hypot(dx, dz);
-            if (d > 160) continue;
+            if (d > bushR || d < rMin) continue;
             const ps = overpressure(d, W);
             if (ps < 10) continue;
             if (ps > 120) { b.state = 3; m.makeScale(0, 0, 0); this.bushes.setMatrixAt(i, m); bushDirty = true; continue; }

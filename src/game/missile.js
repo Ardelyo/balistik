@@ -308,17 +308,20 @@ function buildGlideModel(spec) {
 // Guided artillery rocket: one slim body (no separation), wrap-around tail fins and four
 // canards that steer it; launched from an inclined tube.
 // ---------------------------------------------------------------------------
-let ROCKET = null;
+const ROCKETS = new Map();
 function buildRocketModel(spec) {
+    let ROCKET = ROCKETS.get(spec.id);
     if (!ROCKET) {
+        const sk = spec.skin || {};
         const R = spec.r, L = spec.len, seg = 20;
         const c = document.createElement('canvas'); c.width = 256; c.height = 1024;
         const g = c.getContext('2d');
-        g.fillStyle = '#56593f'; g.fillRect(0, 0, 256, 1024);
+        g.fillStyle = sk.base || '#56593f'; g.fillRect(0, 0, 256, 1024);
         for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '20,20,10' : '140,140,110'},${Math.random() * 0.05})`; g.fillRect(Math.random() * 256, Math.random() * 1024, 1 + Math.random() * 8, 1 + Math.random() * 30); }
-        g.fillStyle = '#d8b02a'; g.fillRect(0, 150, 256, 18);
+        g.fillStyle = sk.band || '#d8b02a'; g.fillRect(0, 150, 256, 18);
+        if (sk.band2) { g.fillStyle = sk.band2; g.fillRect(0, 60, 256, 70); }
         g.fillStyle = 'rgba(230,228,210,0.85)'; g.font = 'bold 26px monospace';
-        g.save(); g.translate(150, 700); g.rotate(-Math.PI / 2); g.fillText('RA-300 ▲', 0, 0); g.restore();
+        g.save(); g.translate(150, 700); g.rotate(-Math.PI / 2); g.fillText(sk.label || 'RA-300 ▲', 0, 0); g.restore();
         const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
         const pts = [new THREE.Vector2(0.06, 0), new THREE.Vector2(R, 0.08)];
         pts.push(new THREE.Vector2(R, L - 0.9));
@@ -333,6 +336,7 @@ function buildRocketModel(spec) {
             dark: new THREE.MeshStandardMaterial({ color: 0x23241d, roughness: 0.6, metalness: 0.5, side: THREE.DoubleSide }),
             bodyGeo, noz, finGeo, canGeo,
         };
+        ROCKETS.set(spec.id, ROCKET);
     }
     const S = ROCKET;
     const root = new THREE.Group(), booster = new THREE.Group(), rv = new THREE.Group();
@@ -469,7 +473,8 @@ function solveVel(from, to, theta, out) {
 const _pp = new THREE.Vector3(), _pv = new THREE.Vector3(), _pa = new THREE.Vector3();
 // Forward-integrate the unpowered flight with the same drag model the missile flies:
 // the full stack until separation, then the re-entry vehicle alone.
-function predictImpact(S, p0, v0, t0, mass, stackLeft, out) {
+// floorY: altitude at which the flight ends (an airburst fuze), default the ground
+function predictImpact(S, p0, v0, t0, mass, stackLeft, out, floorY = -Infinity) {
     _pp.copy(p0); _pv.copy(v0);
     const dt = 0.05;
     let tt = 0;
@@ -480,7 +485,7 @@ function predictImpact(S, p0, v0, t0, mass, stackLeft, out) {
         _pv.x += _pa.x * dt; _pv.y += (_pa.y - CFG.GRAVITY) * dt; _pv.z += _pa.z * dt;
         _pp.addScaledVector(_pv, dt);
         tt += dt;
-        if (_pv.y < 0 && _pp.y < gnd(_pp.x, _pp.z)) break;
+        if (_pv.y < 0 && _pp.y < Math.max(gnd(_pp.x, _pp.z), floorY)) break;
     }
     return out.copy(_pp);
 }
@@ -659,7 +664,7 @@ export class Missile {
                 this.predT = 0.2;
                 // drag on the coast depends on the mass left at burnout: estimate it
                 const mEnd = Math.max(MASS0 - PROP, this.mass - mdot * this.throttle * (vgLen / Math.max(1, aT)));
-                const imp = predictImpact(S, this.pos, this.vReq, t, mEnd, SEP_DELAY, _hitP);
+                const imp = predictImpact(S, this.pos, this.vReq, t, mEnd, SEP_DELAY, _hitP, this.burstAlt);
                 this.aimOffset.x += (this.target.x - imp.x) * 0.85;
                 this.aimOffset.z += (this.target.z - imp.z) * 0.85;
             }
@@ -692,6 +697,15 @@ export class Missile {
     }
 
     _unpowered(h, t, hooks, rho, agl, acc) {
+        // proximity / height-of-burst fuze (airburst warheads): absolute burst altitude for a
+        // nuclear RV (its trajectory is aimed through the burst point), height above ground for
+        // the thermobaric rocket's fuel dispersal
+        if (this.vel.y < 0 && this.phase !== 'COAST' && ((this.burstAlt !== undefined && this.pos.y <= this.burstAlt) || (this.burstAgl !== undefined && agl <= this.burstAgl))) {
+            this.alive = false;
+            hooks.onAirburst && hooks.onAirburst(this.pos.clone(), this);
+            this.dispose();
+            return;
+        }
         if (this.phase === 'COAST') {
             this.coastT += h;
             this.rollRate *= Math.exp(-h * 2);

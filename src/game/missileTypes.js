@@ -133,14 +133,81 @@ export const MISSILE_TYPES = {
         trail: { a: 0.6, size: 0.55, r: 0.92, g: 0.92, b: 0.93 },
         light: [1.0, 0.8, 0.5],
     },
+    // Nuclear-armed ballistic missile (fictional). The re-entry vehicle is fuzed for an airburst at
+    // the height that maximises the 5 psi ground range (≈ 230 m·W^(1/3)); the guidance aims at that
+    // burst point above the target. Yield is chosen in the weapon panel.
+    NUK: {
+        id: 'NUK', kind: 'ballistic', model: 'solid', launcher: 'TEL',
+        name: 'NK-1 NUKLIR', short: 'NUKLIR', role: 'STRATEGIS',
+        blurb: 'Hulu ledak nuklir ledakan udara. Bola api, gelombang kejut, panas termal, awan jamur.',
+        stats: { power: 5, acc: 3, speed: 4, prep: 1 },
+        len: 9.6, r: 0.42, rvY: 6.3, rvLen: 3.3, boosterLen: 6.2,
+        camY: 7.0, noseCam: 3.6,
+        mass0: 5200, prop: 3050, rvMass: 480, twr: 21, vacGain: 1.08, burnMax: 6.6,
+        kFull: 0.0001, kRV: 0.000065, kNormal: 0.00040, mRef: 2200,
+        vertT: 1.1, turnRate: [0.45, 0.85], theta: [72, 66, 60],
+        termN: 3.5, termAcc: 25,
+        nuclear: { yields: [0.5, 2, 10], def: 2 },
+        warhead: { W: 0, scale: 1 },
+        scatter: 0, erectDur: 7.5, maxSalvo: 1,
+        plume: { inner: [0.26, 0.5, 6.5], outer: [1.6, 0.45, 19], solid: 1, flare: 0xfff0c8 },
+        trail: { a: 0.72, size: 1.3, r: 0.93, g: 0.93, b: 0.94 },
+        light: [1.0, 0.82, 0.55],
+        skin: { base: '#d6d3c8', fwd: '#2c2d2a', label: 'NK-1  ◆  SPEC-A', band: '#b8262b' },
+    },
+    // Earth penetrator: steep, fast terminal dive; the hardened case buries itself (penetration
+    // depth from Young's equation) and a delay fuze fires it underground: ground shock, heave
+    // and an eruption of soil instead of an air fireball. For bunkers and hardened sites.
+    PEN: {
+        id: 'PEN', kind: 'ballistic', model: 'solid', launcher: 'TEL',
+        name: 'PB-9 PENEMBUS', short: 'PENEMBUS', role: 'BUNKER',
+        blurb: 'Hulu ledak penembus: menukik tegak, masuk ke tanah, lalu meledak di bawah permukaan.',
+        stats: { power: 4, acc: 4, speed: 5, prep: 3 },
+        len: 9.6, r: 0.42, rvY: 6.3, rvLen: 3.3, boosterLen: 6.2,
+        camY: 7.0, noseCam: 3.6,
+        mass0: 5200, prop: 3050, rvMass: 560, twr: 21, vacGain: 1.08, burnMax: 6.6,
+        kFull: 0.0001, kRV: 0.00005, kNormal: 0.00040, mRef: 2200,
+        vertT: 1.1, turnRate: [0.45, 0.85], theta: [80, 77, 74],
+        termN: 4.5, termAcc: 45,
+        penetrator: { mass: 900, dia: 0.34, S: 2.2, N: 1.1, delay: 0.035 },
+        warhead: { W: 240, scale: 0.85 },
+        scatter: 0.4, erectDur: 4.2,
+        plume: { inner: [0.26, 0.5, 6.5], outer: [1.6, 0.45, 19], solid: 1, flare: 0xfff0c8 },
+        trail: { a: 0.72, size: 1.3, r: 0.93, g: 0.93, b: 0.94 },
+        light: [1.0, 0.82, 0.55],
+        skin: { base: '#4b4f50', fwd: '#33373a', label: 'PB-9  ▼  HRD', band: '#9aa0a2' },
+    },
+    // Thermobaric rocket from the 8-tube launcher: a small burster spreads a fuel aerosol a few
+    // metres above the ground, the cloud then ignites as a whole: a huge, long fireball and a
+    // long-duration pressure pulse, followed by the inrush of air (negative phase).
+    TBX: {
+        id: 'TBX', kind: 'ballistic', model: 'rocket', launcher: 'RA',
+        name: 'TB-5 TERMOBARIK', short: 'TERMOBARIK', role: 'AREA',
+        blurb: 'Roket termobarik: awan bahan bakar disebar lalu disulut. Bola api raksasa, tekanan panjang.',
+        stats: { power: 3, acc: 3, speed: 3, prep: 4 },
+        len: 5.6, r: 0.2, rvY: 0, rvLen: 5.6, boosterLen: 5.6,
+        camY: 4.8, noseCam: 5.3,
+        unitary: true,
+        mass0: 980, prop: 400, rvMass: 560, twr: 24, vacGain: 1.06, burnMax: 3.4,
+        kFull: 0.00006, kRV: 0.00006, kNormal: 0.00030, mRef: 560,
+        vertT: 0, turnRate: [0.6, 1.0], theta: [60, 54, 49],
+        termN: 3.5, termAcc: 28,
+        thermobaric: { burst: 7, fuel: 110, delay: 0.16 },
+        warhead: { W: 110, scale: 0.7 },
+        scatter: 1.0, erectDur: 3.0, maxSalvo: 8,
+        plume: { inner: [0.1, 0.18, 2.8], outer: [0.6, 0.18, 7.5], solid: 1, flare: 0xfff0c8 },
+        trail: { a: 0.6, size: 0.6, r: 0.92, g: 0.92, b: 0.93 },
+        light: [1.0, 0.8, 0.5],
+        skin: { base: '#3f4a3a', band: '#e0702a', band2: '#2a2a26', label: 'TB-5 ◈ TBX' },
+    },
 };
 
-export const TYPE_ORDER = ['LIQ', 'SOL', 'CLU', 'HGV', 'CRU', 'RKT'];
+export const TYPE_ORDER = ['LIQ', 'SOL', 'CLU', 'PEN', 'HGV', 'NUK', 'CRU', 'RKT', 'TBX'];
 export const DEFAULT_TYPE = 'LIQ';
 export function missileType(id) { return MISSILE_TYPES[id] || MISSILE_TYPES[DEFAULT_TYPE]; }
 
 export const LAUNCHERS = {
     TEL: { id: 'TEL', name: 'TEL 8×8', desc: 'Truk penegak-peluncur' },
     KJ: { id: 'KJ', name: 'PELUNCUR TABUNG', desc: '4 tabung miring, rudal jelajah' },
-    RA: { id: 'RA', name: 'PELUNCUR ROKET', desc: '8 tabung, salvo cepat' },
+    RA: { id: 'RA', name: 'PELUNCUR ROKET', desc: '8 tabung, salvo cepat (roket / termobarik)' },
 };

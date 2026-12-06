@@ -220,13 +220,18 @@ export class ParticlePool {
     }
 }
 
-export const FX = { smoke: null, fire: null, spark: null };
+export const FX = { smoke: null, fire: null, spark: null, cloud: null };
 
 export function initParticles(scene, quality, TEX) {
     FX.smoke = new ParticlePool(scene, quality.smokeMax, TEX.smoke, 'smoke');
     FX.fire = new ParticlePool(scene, quality.fireMax, TEX.fire, 'fire');
     FX.spark = new ParticlePool(scene, Math.floor(quality.fireMax / 2), TEX.glow, 'fire', 1);
     FX.spark.mesh.renderOrder = 7;
+    // tall clouds (nuclear mushroom, stem): own pool without the scene's ground-haze fog, which is
+    // tuned for the low-level view and would erase a cloud several kilometres high
+    FX.cloud = new ParticlePool(scene, Math.floor(quality.smokeMax * 0.35), TEX.smoke, 'smoke');
+    FX.cloud.material.fog = false; FX.cloud.material.needsUpdate = true;
+    FX.cloud.mesh.renderOrder = 4;
     return FX;
 }
 
@@ -234,4 +239,5 @@ export function updateParticles(dt, t, camera, env, lights) {
     FX.smoke.update(dt, t, camera, env, lights);
     FX.fire.update(dt, t, camera, env, lights);
     FX.spark.update(dt, t, camera, env, lights);
+    FX.cloud.update(dt, t, camera, env, lights);
 }
