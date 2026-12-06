@@ -132,7 +132,7 @@ export class CameraRig {
         let look = null;
         this.fovWant = this.mode === 'FREE' ? this.fov : this.mode === 'PLAYER' ? 74 : (this.mode === 'FOLLOW' ? 58 : 50);
         this.fpv.active = this.mode === 'FPV';
-        if (this.mode !== 'FPV') { cam.up.copy(UP); cam.near = this.mode === 'PLAYER' ? 0.1 : this.nearDefault; this.fpv.lost = 0; this.fpv.heat = 0; }
+        if (this.mode !== 'FPV') { cam.up.copy(UP); cam.near = this.mode === 'PLAYER' ? 0.1 : (this.mode === 'CINE' && this.director.out.near) ? this.director.out.near : this.nearDefault; this.fpv.lost = 0; this.fpv.heat = 0; }
         if (this.mode === 'CINE') {
             this.director.update(dt, t, world, cam);
             this.fovWant = this.director.out.fov;

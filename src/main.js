@@ -20,6 +20,7 @@ import { Debris } from './game/debris.js';
 import { Targets } from './game/targets.js';
 import { Explosions } from './game/explosions.js';
 import { CameraRig } from './ui/controls.js';
+import { DashCar } from './ui/dashcar.js';
 import { TacticalMap } from './ui/tacticalMap.js';
 import { WarRun, WAR, loadWarBest } from './game/war.js';
 import { Props } from './game/props.js';
@@ -340,7 +341,7 @@ function buildWorld() {
         explosions.detonate(p, b.S, { direct: hit, W: b.W, kind: inside ? 'structure' : 'bomblet', quiet: subs.n % 4 !== 1 });
     });
     const nukes = new Nukes({ scene, lights, terrain, targets, explosions, camera, onFlash, onShockArrive });
-    W = { subs, nukes, player: new Player(scene, { targets }), rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
+    W = { subs, nukes, player: new Player(scene, { targets }), rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers, dashcar: new DashCar(scene) };
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
     $('qLbl').textContent = Q.name.toUpperCase();
@@ -903,24 +904,37 @@ function bindMissionUI() {
 const timer = new THREE.Timer();
 const env = { sunDir: new THREE.Vector3(), sunStrength: 1, skyCol: new THREE.Color(), gndCol: new THREE.Color(), moonDir: new THREE.Vector3(), moonCol: new THREE.Color() };
 
-const _fx = { fpv: 0, lost: 0, heat: 0, cine: 0, mono: 0, fade: 0, bars: 0, news: 0, dash: 0 };
+const _fx = { fpv: 0, lost: 0, heat: 0, cine: 0, mono: 0, fade: 0, bars: 0, news: 0, dash: 0, cctv: 0, glitch: 0, nosig: 0 };
 // cinematic camera: caption under the letterbox and the audio duck it asks for
 let _capTxt = null, _capLive = null;
 function cineFrame() {
     const D = W.rig.director;
     setCineDuck(D.fx.duck);
-    setCineScore(!state.paused, D.score.tension, D.score.riser);
+    setCineScore(!state.paused, D.score.tension, D.score.riser, D.style === 'dash' && D.cur && D.cur.subj._car ? clamp(D.cur.subj._car.v / 18, 0.15, 1) : 0);
     while (D.events.length) { const e = D.events.shift(); cineCue(e.n, e.d); }
     if (document.body.dataset.cstyle !== D.style) document.body.dataset.cstyle = D.style;
+    document.body.classList.toggle('news-sting', D.style === 'news' && D.newsSting != null && state.elapsed - D.newsSting < 1.7);
+    document.body.style.setProperty('--lt-delay', D.newsSting != null && state.elapsed - D.newsSting < 1.7 ? '1.5s' : '.1s');
+    document.body.classList.toggle('cctv-lost', D.style === 'cctv' && D.signalLost);
     const ov = $('cine-ov');
     if (ov) {
         const sh = D.cur, subj = sh && sh.subj || {};
+        // a wall clock from the in-game time of day
+        const tod = ((state.time ?? 0.5) * 24 + 24) % 24, sec = Math.floor(state.elapsed) % 60;
+        const clk = `${String(Math.floor(tod)).padStart(2, '0')}:${String(Math.floor((tod % 1) * 60)).padStart(2, '0')}`;
         if (D.style === 'news') {
             const hl = ov.querySelector('.hl'); if (hl.textContent !== D.headline) hl.textContent = D.headline;
+            const loc = ov.querySelector('.loc'), lt = D.act === 'IMPACT' && D.liveCaption ? `HANTAMAN DIPERKIRAKAN ${D.liveCaption.replace('T − ', '')}` : (D.subline || '');
+            if (loc.textContent !== lt) loc.textContent = lt;
+            ov.querySelector('.clk').textContent = `${clk} WIB`;
         } else if (D.style === 'dash') {
-            const s = Math.floor(state.elapsed), hh = String(14 + Math.floor(s / 3600) % 10).padStart(2, '0');
-            ov.querySelector('.ts').textContent = `2026/12/06  ${hh}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-            ov.querySelector('.spd').textContent = `${Math.round((subj._speed || 15) * 3.6)} KM/H`;
+            ov.querySelector('.ts').textContent = `2026/12/06 ${clk}:${String(sec).padStart(2, '0')}`;
+            ov.querySelector('.gps').textContent = `${String(Math.round((subj._speed || 0) * 3.6)).padStart(3, ' ')} KM/H   GPS ●`;
+        } else if (D.style === 'cctv') {
+            ov.querySelector('.cam').textContent = D.cctvName || 'CAM 01';
+            ov.querySelector('.ts').textContent = `06-12-2026  ${clk}:${String(sec).padStart(2, '0')}`;
+            ov.querySelector('.ch').textContent = D.cctvCh || 'CH01';
+            const ns = ov.querySelector('.nosig span'); if (ns) ns.textContent = D.cctvCh || '';
         } else if (D.style === 'onboard' && subj.m) {
             const m = subj.m, agl = Math.max(0, m.pos.y - gnd(m.pos.x, m.pos.z));
             ov.querySelector('.alt').textContent = `ALT ${Math.round(agl)} M
@@ -958,9 +972,11 @@ function postFx() {
     _fx.cine = filmic ? 1 : 0; _fx.mono = cineOn ? D.mono : 0; _fx.fade = cineOn ? D.fade : 0; _fx.bars = filmic ? D.bars : 0;
     _fx.news = st === 'news' ? 1 : 0; _fx.dash = st === 'dash' ? 1 : 0;
     if (st === 'onboard') { _fx.fpv = 0.85; }
+    _fx.cctv = st === 'cctv' ? 1 : 0; _fx.glitch = cineOn ? D.glitch : 0; _fx.nosig = cineOn && st === 'cctv' && W.rig.director.signalLost ? 1 : 0;
     return _fx;
 }
 
+let _cctvAcc = 0;
 function loop() {
     requestAnimationFrame(loop);
     const rawDt = timer.update().getDelta();
@@ -968,6 +984,12 @@ function loop() {
     // the director's slow motion at a detonation
     const slow = W.rig.mode === 'CINE' ? W.rig.director.fx.slow : 1;
     simulate(Math.min(rawDt, 1 / 20) * slow);
+    // a security camera records at a low frame rate: hold frames in between
+    if (W.rig.mode === 'CINE' && W.rig.director.style === 'cctv') {
+        _cctvAcc += rawDt;
+        if (_cctvAcc < 1 / 12) { W.adapt.update(rawDt * 1000); return; }
+        _cctvAcc = 0;
+    }
     W.post.render(Math.min(rawDt, 1 / 20), state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness, postFx());
     W.adapt.update(rawDt * 1000);
 }
@@ -1068,8 +1090,9 @@ function simulate(dt) {
         trackMissile: state.track && state.track.alive ? state.track : null,
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
         tels: W.battery.tels, war: state.war, interceptors: state.war && state.war.defense ? state.war.defense.rounds : null,
-        targetName: state.targetName,
+        targetName: state.targetName, structures: W.targets.structures,
     });
+    W.dashcar.update(W.rig.director, camera, W.rig.mode === 'CINE');
     if (W.rig.mode === 'CINE') cineFrame();
     updateListener(camera);
 

@@ -516,22 +516,62 @@ body.cinema #cine-ov { display: block; }
 #cine-ov > div { position: absolute; inset: 0; opacity: 0; }
 body[data-cstyle="news"] #cine-ov .ov-news, body[data-cstyle="dash"] #cine-ov .ov-dash, body[data-cstyle="onboard"] #cine-ov .ov-onb { opacity: 1; }
 body[data-cstyle="news"] #cine-cap, body[data-cstyle="dash"] #cine-cap, body[data-cstyle="onboard"] #cine-cap .cap { visibility: hidden; }
-.ov-news .bug { position: absolute; top: 7%; right: 4%; display: flex; align-items: stretch; font-weight: 800; letter-spacing: .08em; font-size: clamp(10px, 1.3vw, 16px); }
-.ov-news .bug b { background: #c8102e; color: #fff; padding: .25em .55em; }
-.ov-news .bug span { background: rgba(10, 14, 24, .82); color: #fff; padding: .25em .55em; display: flex; align-items: center; gap: .4em; }
-.ov-news .bug span::before { content: ''; width: .5em; height: .5em; border-radius: 50%; background: #ff3b3b; animation: newsDot 1.2s infinite; }
+/* footage feeds take the whole screen: the game HUD steps further back */
+body.cinema[data-cstyle="news"] #hud-tl, body.cinema[data-cstyle="dash"] #hud-tl, body.cinema[data-cstyle="cctv"] #hud-tl, body.cinema[data-cstyle="onboard"] #hud-tl,
+body.cinema[data-cstyle="news"] #hud-tr, body.cinema[data-cstyle="dash"] #hud-tr, body.cinema[data-cstyle="cctv"] #hud-tr { opacity: 0; }
+body.cinema[data-cstyle="news"] #map-panel:not(:hover), body.cinema[data-cstyle="dash"] #map-panel:not(:hover), body.cinema[data-cstyle="cctv"] #map-panel:not(:hover) { opacity: .1; }
+/* news broadcast: channel logo, LIVE badge with clock, two-line lower third, ticker, intro sting */
+.ov-news .logo { position: absolute; top: 6%; left: 4%; display: flex; align-items: center; gap: .5em; color: #fff; font-weight: 800; font-size: clamp(10px, 1.25vw, 15px); line-height: 1.05; letter-spacing: .04em; }
+.ov-news .logo b { background: linear-gradient(160deg, #e4202f, #a50b1c); padding: .3em .45em; font-size: 1.5em; letter-spacing: .02em; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.ov-news .logo span { text-shadow: 0 1px 4px rgba(0,0,0,.7); font-size: .8em; }
+.ov-news .live { position: absolute; top: 6%; right: 4%; display: flex; font-weight: 800; font-size: clamp(10px, 1.2vw, 14px); letter-spacing: .06em; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.ov-news .live b { background: #e4202f; color: #fff; padding: .35em .6em; display: flex; align-items: center; gap: .45em; }
+.ov-news .live b::before { content: ''; width: .55em; height: .55em; border-radius: 50%; background: #fff; animation: newsDot 1.2s infinite; }
+.ov-news .live .clk { background: rgba(10, 16, 30, .88); color: #fff; padding: .35em .6em; font-variant-numeric: tabular-nums; }
 @keyframes newsDot { 50% { opacity: .2; } }
-.ov-news .lt { position: absolute; left: 4%; right: 4%; bottom: 11%; display: flex; align-items: stretch; font-size: clamp(11px, 1.6vw, 20px); font-weight: 800; }
-.ov-news .lt .tag { background: #c8102e; color: #fff; padding: .45em .8em; letter-spacing: .06em; white-space: nowrap; }
-.ov-news .lt .hl { flex: 1; background: rgba(250, 250, 248, .94); color: #0d1420; padding: .45em .8em; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ov-news .tick { position: absolute; left: 4%; right: 4%; bottom: calc(11% - 2.1em); height: 1.9em; background: rgba(10, 14, 24, .88); color: #e8edf5; overflow: hidden; font-size: clamp(9px, 1.15vw, 14px); display: flex; align-items: center; }
-.ov-news .tk-in { white-space: nowrap; padding-left: 100%; animation: ticker 32s linear infinite; letter-spacing: .05em; }
+.ov-news .src { position: absolute; top: calc(6% + 2.6em); right: 4%; color: rgba(255,255,255,.85); font-size: clamp(8px, .9vw, 11px); letter-spacing: .12em; text-shadow: 0 1px 3px #000; }
+.ov-news .lt { position: absolute; left: 4%; right: 4%; bottom: calc(5% + 2.2em); font-weight: 800; }
+.ov-news .lt .row1 { display: flex; align-items: stretch; font-size: clamp(12px, 1.75vw, 22px); }
+.ov-news .lt .tag { background: #e4202f; color: #fff; padding: .4em .8em; letter-spacing: .05em; white-space: nowrap; }
+.ov-news .lt .hl { flex: 1; background: rgba(252, 252, 250, .96); color: #0b1424; padding: .4em .8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; }
+.ov-news .lt .row2 { display: inline-block; background: rgba(10, 16, 30, .9); color: #e9eef7; font-weight: 600; font-size: clamp(9px, 1.1vw, 14px); padding: .35em .9em; letter-spacing: .06em; }
+body[data-cstyle="news"] .ov-news .lt { animation: ltIn .55s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--lt-delay, .1s); }
+@keyframes ltIn { from { transform: translateX(-6%); opacity: 0; clip-path: inset(0 100% 0 0); } to { transform: none; opacity: 1; clip-path: inset(0 0 0 0); } }
+.ov-news .tick { position: absolute; left: 4%; right: 4%; bottom: 5%; height: 2em; display: flex; font-size: clamp(9px, 1.1vw, 14px); font-weight: 700; }
+.ov-news .tk-lbl { background: #f3c623; color: #0b1424; padding: 0 .8em; display: flex; align-items: center; letter-spacing: .06em; }
+.ov-news .tk-w { flex: 1; background: rgba(10, 16, 30, .9); color: #e9eef7; overflow: hidden; display: flex; align-items: center; }
+.ov-news .tk-in { white-space: nowrap; padding-left: 100%; animation: ticker 38s linear infinite; letter-spacing: .04em; }
 @keyframes ticker { to { transform: translateX(-100%); } }
-.ov-dash { font-family: var(--mono); color: rgba(255, 255, 255, .9); font-size: clamp(10px, 1.25vw, 15px); text-shadow: 0 0 2px #000, 0 0 6px #000; letter-spacing: .06em; }
-.ov-dash .rec { position: absolute; top: 5%; left: 4%; color: #ff4040; animation: newsDot 1s steps(1) infinite; }
-.ov-dash .ts { position: absolute; bottom: 5%; left: 4%; }
-.ov-dash .spd { position: absolute; bottom: 5%; right: 4%; }
-.ov-dash .mk { position: absolute; top: 5%; right: 4%; opacity: .8; }
+.ov-news .sting { position: absolute; inset: 0; display: none; overflow: hidden; }
+body.news-sting .ov-news .sting { display: block; }
+.ov-news .sting .band { position: absolute; left: -10%; width: 120%; transform: skewY(-6deg); }
+.ov-news .sting .b1 { top: 30%; height: 26%; background: linear-gradient(90deg, #a50b1c, #e4202f 60%, #ff4b55); animation: bandIn 1.7s cubic-bezier(.7,0,.2,1) both; }
+.ov-news .sting .b2 { top: 54%; height: 9%; background: #f4f6fa; animation: bandIn 1.7s cubic-bezier(.7,0,.2,1) .08s both; }
+.ov-news .sting .st-txt { position: absolute; top: 33%; left: 0; right: 0; text-align: center; color: #fff; font-weight: 900; font-size: clamp(26px, 6vw, 84px); letter-spacing: .06em; display: flex; justify-content: center; gap: .35em; animation: stTxt 1.7s ease both; text-shadow: 0 4px 18px rgba(0,0,0,.35); }
+@keyframes bandIn { 0% { transform: skewY(-6deg) translateX(-110%); } 22%, 78% { transform: skewY(-6deg) translateX(0); } 100% { transform: skewY(-6deg) translateX(110%); } }
+@keyframes stTxt { 0%, 15% { opacity: 0; transform: scale(1.25); letter-spacing: .3em; } 30%, 75% { opacity: 1; transform: none; letter-spacing: .06em; } 90%, 100% { opacity: 0; } }
+/* dashcam: windscreen glare and dirt, the recorder's own text */
+.ov-dash { font-family: "Consolas", "Courier New", monospace; color: #fff; font-size: clamp(10px, 1.2vw, 15px); text-shadow: 1px 1px 0 #000, 0 0 4px #000; letter-spacing: .04em; font-weight: 700; }
+.ov-dash .glass { position: absolute; inset: 0; background:
+    radial-gradient(ellipse 60% 22% at 30% 72%, rgba(255,255,255,.07), transparent 70%),
+    linear-gradient(172deg, transparent 55%, rgba(255,255,255,.05) 62%, transparent 70%),
+    radial-gradient(circle at 70% 30%, rgba(200,190,170,.06) 0 1px, transparent 2px) 0 0 / 37px 41px,
+    radial-gradient(circle at 20% 60%, rgba(200,190,170,.05) 0 1.5px, transparent 2.5px) 0 0 / 53px 47px; }
+.ov-dash .ts { position: absolute; bottom: 4%; left: 3%; }
+.ov-dash .rec { position: absolute; top: 4%; right: 3%; color: #ff3030; animation: newsDot 1s steps(1) infinite; }
+.ov-dash .gps { position: absolute; bottom: 4%; right: 3%; text-align: right; }
+.ov-dash .mk { position: absolute; top: 4%; left: 3%; opacity: .85; }
+/* CCTV */
+.ov-cctv { font-family: "Consolas", "Courier New", monospace; color: rgba(255, 255, 255, .92); font-size: clamp(10px, 1.2vw, 15px); text-shadow: 1px 1px 0 #000; letter-spacing: .06em; }
+body[data-cstyle="cctv"] #cine-ov .ov-cctv { opacity: 1; }
+body[data-cstyle="cctv"] #cine-cap { visibility: hidden; }
+.ov-cctv .cam { position: absolute; top: 5%; left: 4%; }
+.ov-cctv .rec { position: absolute; top: 5%; right: 4%; color: #ff3b3b; }
+.ov-cctv .ts { position: absolute; bottom: 5%; left: 4%; }
+.ov-cctv .ch { position: absolute; bottom: 5%; right: 4%; }
+.ov-cctv .nosig { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: .6em; background: rgba(8, 20, 60, .35); }
+body.cctv-lost .ov-cctv .nosig { display: flex; }
+.ov-cctv .nosig b { font-size: 1.8em; background: rgba(0,0,0,.6); padding: .3em .8em; }
 .ov-onb { font-family: var(--mono); color: rgba(220, 255, 220, .9); font-size: clamp(10px, 1.2vw, 14px); letter-spacing: .12em; text-shadow: 0 0 4px #000; }
 .ov-onb .cam { position: absolute; top: 6%; left: 5%; }
 .ov-onb .alt { position: absolute; top: 6%; right: 5%; text-align: right; white-space: pre; }

@@ -926,7 +926,7 @@ function scoreBus() {
     score = { out, dLp, dG, rBp, rG, rt, rtG, oscs, lfo, rn, on: false };
     return score;
 }
-export function setCineScore(on, tension = 0, riser = 0) {
+export function setCineScore(on, tension = 0, riser = 0, car = 0) {
     if (!ctx) return;
     if (!on && !score) return;
     const S = scoreBus(), t = ctx.currentTime;
@@ -938,6 +938,18 @@ export function setCineScore(on, tension = 0, riser = 0) {
     S.rBp.frequency.setTargetAtTime(400 + 5200 * riser * riser, t, 0.2);
     S.rtG.gain.setTargetAtTime(k * 0.018 * riser, t, 0.2);
     S.rt.frequency.setTargetAtTime(180 + 700 * riser * riser, t, 0.2);
+    // inside the dashcam car: tyre and engine rumble
+    if (!S.car) {
+        const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260;
+        const g = ctx.createGain(); g.gain.value = 0;
+        const e = ctx.createOscillator(); e.type = 'sawtooth'; e.frequency.value = 38;
+        const eg = ctx.createGain(); eg.gain.value = 0.25; e.connect(eg); eg.connect(lp);
+        n.connect(lp); lp.connect(g); g.connect(S.out); n.start(); e.start();
+        S.car = { g, e };
+    }
+    S.car.g.gain.setTargetAtTime(k * 0.09 * car, t, 0.25);
+    S.car.e.frequency.setTargetAtTime(30 + 20 * car, t, 0.4);
 }
 export function cineCue(name, delay = 0) {
     if (!ctx || muted) return;
@@ -962,6 +974,23 @@ export function cineCue(name, delay = 0) {
             const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
             o.connect(lp); o.start(t0); o.stop(t0 + 6.2);
         }
+    } else if (name === 'sting') {
+        // news intro: a whoosh into a bright brass-and-bell stab with a timpani hit
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0 + 0.35);
+        g.gain.exponentialRampToValueAtTime(0.09, t0 + 0.38); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.4);
+        lp.connect(g); g.connect(S.out);
+        const rv = ctx.createGain(); rv.gain.value = 0.4; g.connect(rv); rv.connect(reverbIn);
+        for (const f of [196, 246.9, 293.7, 392, 587.3]) {
+            const o = ctx.createOscillator(); o.type = f > 400 ? 'triangle' : 'sawtooth'; o.frequency.value = f;
+            o.connect(lp); o.start(t0 + 0.35); o.stop(t0 + 2.5);
+        }
+        const tim = ctx.createOscillator(); tim.type = 'sine';
+        tim.frequency.setValueAtTime(110, t0 + 0.35); tim.frequency.exponentialRampToValueAtTime(55, t0 + 1.0);
+        const tg = ctx.createGain(); tg.gain.setValueAtTime(0.0001, t0 + 0.35);
+        tg.gain.exponentialRampToValueAtTime(0.3, t0 + 0.36); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.3);
+        tim.connect(tg); tg.connect(S.out); tim.start(t0 + 0.35); tim.stop(t0 + 1.4);
+        cineCue('whoosh', delay);
     } else if (name === 'whoosh') {
         const n = ctx.createBufferSource(); n.buffer = pinkBuf;
         const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.7;

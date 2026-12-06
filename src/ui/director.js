@@ -29,7 +29,7 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _box = new THREE.Box3(
 const LAUNCHER_BUSY = new Set(['JACKS', 'ERECT', 'IGNITE', 'DEPLOY', 'AIM', 'FIRING', 'LOWER', 'STOW']);
 const ACT_RANK = { BLAST: 7, IMPACT: 6, LAUNCH: 5, FLIGHT: 4, AFTER: 3, PREP: 2, IDLE: 1 };
 // how a shot is "recorded": film (letterbox, grade), hand (film, hand-held and shaky), news, dash, onboard
-const STYLE = { onboard: 'onboard', newsZoom: 'news', dashcam: 'dash' };
+const STYLE = { onboard: 'onboard', newsZoom: 'news', dashcam: 'dash', cctv: 'cctv' };
 
 // smooth pseudo-random wobble for a hand-held camera
 function wobble(t, s) {
@@ -104,8 +104,11 @@ class Shot {
     }
     get alive() {
         const s = this.subj;
+        // fixed cameras (CCTV, a dashcam, a news crew) keep rolling when their subject is gone
+        if (this.style && WITNESS.has(this.style)) return s && s.cctvB ? s.cctvB.alive : true;
         if (s && s.m) return s.m.alive !== false;
         if (s && s.tel) return !s.tel.dead;
+        if (s && s.cctvB) return s.cctvB.alive;
         return true;
     }
 }
@@ -114,7 +117,7 @@ const SHOTS = {
     // ---- a launcher (PREP / IDLE)
     heroLow(S) {
         const L = launcherInfo(S.tel), a = rnd(-0.9, 0.9), d = L.r * rnd(1.6, 2.2);
-        const dir = L.fwd.clone().multiplyScalar(Math.cos(a)).addScaledVector(L.rgt, Math.sin(a) * (Math.random() < 0.5 ? -1 : 1));
+        const dir = L.fwd.clone().multiplyScalar(Math.cos(a)).addScaledVector(L.rgt, Math.sin(a) * (S.sd || 1));
         const p0 = L.c.clone().addScaledVector(dir, d); p0.y = gnd(p0.x, p0.z) + 0.7;
         return (o, u) => {
             o.pos.copy(p0).lerp(L.c, 0.22 * ease(u)); o.pos.y = gnd(o.pos.x, o.pos.z) + 0.7 + u * 0.4;
@@ -123,7 +126,7 @@ const SHOTS = {
         };
     },
     crane(S) {
-        const L = launcherInfo(S.tel), sd = Math.random() < 0.5 ? -1 : 1;
+        const L = launcherInfo(S.tel), sd = S.sd || 1;
         const base = L.c.clone().addScaledVector(L.fwd, -L.r * 1.4).addScaledVector(L.rgt, sd * L.r * 1.3);
         return (o, u) => {
             const e = ease(u);
@@ -133,11 +136,11 @@ const SHOTS = {
         };
     },
     tele(S) {
-        const L = launcherInfo(S.tel), a = rnd(0.6, 2.5) * (Math.random() < 0.5 ? -1 : 1), d = L.r * rnd(14, 22);
+        const L = launcherInfo(S.tel), a = rnd(0.6, 2.5) * (S.sd || 1), d = L.r * rnd(14, 22);
         const p0 = L.c.clone().addScaledVector(L.fwd, Math.cos(a) * d).addScaledVector(L.rgt, Math.sin(a) * d); p0.y = gnd(p0.x, p0.z) + 1.6;
         const look0 = L.c.clone().addScaledVector(UP, L.h * 0.5);
         clearView(p0, look0, 1.6);
-        const pan = L.rgt.clone().multiplyScalar(L.r * 0.5 * (Math.random() < 0.5 ? -1 : 1));
+        const pan = L.rgt.clone().multiplyScalar(L.r * 0.5 * (S.sd || 1));
         return (o, u) => {
             o.pos.copy(p0);
             o.look.copy(look0).addScaledVector(pan, ease(u) * 2 - 1);
@@ -147,9 +150,9 @@ const SHOTS = {
     detail(S) {
         const L = launcherInfo(S.tel);
         const cr = new THREE.Vector3(); (S.tel.cradle || S.tel.root).getWorldPosition(cr);
-        const sd = Math.random() < 0.5 ? -1 : 1;
+        const sd = S.sd || 1;
         const p0 = cr.clone().addScaledVector(L.rgt, sd * rnd(3.5, 5)).addScaledVector(L.fwd, rnd(-2, 2)); p0.y = Math.max(cr.y + rnd(-0.5, 1.2), gnd(p0.x, p0.z) + 0.8);
-        const slide = L.fwd.clone().multiplyScalar(rnd(1.5, 2.5) * (Math.random() < 0.5 ? -1 : 1));
+        const slide = L.fwd.clone().multiplyScalar(rnd(1.5, 2.5) * (S.sd || 1));
         return (o, u) => {
             o.pos.copy(p0).addScaledVector(slide, ease(u));
             o.look.copy(cr).addScaledVector(L.fwd, 1.5).addScaledVector(slide, ease(u) * 0.6);
@@ -157,7 +160,7 @@ const SHOTS = {
         };
     },
     orbit(S) {
-        const L = launcherInfo(S.tel), a0 = rnd(0, Math.PI * 2), sweep = rnd(0.5, 0.8) * (Math.random() < 0.5 ? -1 : 1), d = L.r * rnd(2.3, 3);
+        const L = launcherInfo(S.tel), a0 = rnd(0, Math.PI * 2), sweep = rnd(0.5, 0.8) * (S.sd || 1), d = L.r * rnd(2.3, 3);
         return (o, u) => {
             const a = a0 + sweep * ease(u);
             o.pos.copy(L.c).addScaledVector(L.fwd, Math.cos(a) * d).addScaledVector(L.rgt, Math.sin(a) * d);
@@ -179,7 +182,7 @@ const SHOTS = {
     vista(S) {
         const c = S.center, a = rnd(0, Math.PI * 2), d = rnd(380, 520);
         const p0 = c.clone().add(new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d)); p0.y = gnd(p0.x, p0.z) + rnd(40, 80);
-        const drift = side(flat(c.clone().sub(p0))).multiplyScalar(rnd(40, 60) * (Math.random() < 0.5 ? -1 : 1));
+        const drift = side(flat(c.clone().sub(p0))).multiplyScalar(rnd(40, 60) * (S.sd || 1));
         return (o, u) => {
             o.pos.copy(p0).addScaledVector(drift, u);
             o.look.copy(c); o.look.y += 4;
@@ -189,7 +192,7 @@ const SHOTS = {
     // ---- a launch (LAUNCH)
     padLow(S) {
         const m = S.m, base = S.base.clone();
-        const h = flat(heading(m)), sd = side(h).multiplyScalar(Math.random() < 0.5 ? -1 : 1);
+        const h = flat(heading(m)), sd = side(h).multiplyScalar(S.sd || 1);
         const p0 = base.clone().addScaledVector(sd, rnd(45, 70)).addScaledVector(h, rnd(-35, -15)); p0.y = gnd(p0.x, p0.z) + 1.3;
         return (o, u) => {
             o.pos.copy(p0);
@@ -202,7 +205,7 @@ const SHOTS = {
     teleTrack(S) {
         const m = S.m, base = S.base.clone();
         const h = flat(heading(m));
-        const p0 = base.clone().addScaledVector(side(h), rnd(420, 640) * (Math.random() < 0.5 ? -1 : 1)).addScaledVector(h, rnd(-200, 50)); p0.y = gnd(p0.x, p0.z) + 2.5;
+        const p0 = base.clone().addScaledVector(side(h), rnd(420, 640) * (S.sd || 1)).addScaledVector(h, rnd(-200, 50)); p0.y = gnd(p0.x, p0.z) + 2.5;
         clearView(p0, base, 2.5);
         const look = base.clone();
         return (o, u, dt) => {
@@ -213,7 +216,7 @@ const SHOTS = {
         };
     },
     underChase(S) {
-        const m = S.m, off = new THREE.Vector3(), sd0 = Math.random() < 0.5 ? -1 : 1;
+        const m = S.m, off = new THREE.Vector3(), sd0 = S.sd || 1;
         let init = false;
         return (o, u, dt) => {
             const v = heading(m);
@@ -229,7 +232,7 @@ const SHOTS = {
     skyWide(S) {
         const m = S.m, base = S.base.clone();
         const h = flat(heading(m));
-        const p0 = base.clone().addScaledVector(side(h), rnd(650, 850) * (Math.random() < 0.5 ? -1 : 1)).addScaledVector(h, rnd(100, 300)); p0.y = gnd(p0.x, p0.z) + 25;
+        const p0 = base.clone().addScaledVector(side(h), rnd(650, 850) * (S.sd || 1)).addScaledVector(h, rnd(100, 300)); p0.y = gnd(p0.x, p0.z) + 25;
         clearView(p0, base, 25);
         return (o, u) => {
             o.pos.copy(p0);
@@ -239,7 +242,7 @@ const SHOTS = {
     },
     // ---- in flight (FLIGHT)
     parallel(S) {
-        const m = S.m, off = new THREE.Vector3(), sd0 = Math.random() < 0.5 ? -1 : 1;
+        const m = S.m, off = new THREE.Vector3(), sd0 = S.sd || 1;
         let init = false;
         return (o, u, dt) => {
             const v = heading(m);
@@ -271,7 +274,7 @@ const SHOTS = {
     groundTele(S) {
         const m = S.m, T = (targetOf(m) || m.pos).clone();
         const h = flat(new THREE.Vector3().subVectors(T, m.pos), flat(heading(m)));
-        const p0 = T.clone().addScaledVector(side(h), rnd(350, 600) * (Math.random() < 0.5 ? -1 : 1)).addScaledVector(h, rnd(-300, -100)); p0.y = gnd(p0.x, p0.z) + 2;
+        const p0 = T.clone().addScaledVector(side(h), rnd(350, 600) * (S.sd || 1)).addScaledVector(h, rnd(-300, -100)); p0.y = gnd(p0.x, p0.z) + 2;
         const look = m.pos.clone();
         return (o, u, dt) => {
             o.pos.copy(p0);
@@ -284,7 +287,7 @@ const SHOTS = {
         // a camera waiting ahead on the path: the round comes at it and passes close by
         const m = S.m, v = heading(m);
         const sp = Math.max(30, m.vel ? m.vel.length() : 30);
-        const p0 = m.pos.clone().addScaledVector(v, sp * 3.2).addScaledVector(side(flat(v)), rnd(18, 30) * (Math.random() < 0.5 ? -1 : 1));
+        const p0 = m.pos.clone().addScaledVector(v, sp * 3.2).addScaledVector(side(flat(v)), rnd(18, 30) * (S.sd || 1));
         p0.y += rnd(-4, 6); p0.y = Math.max(p0.y, gnd(p0.x, p0.z) + 3);
         return (o) => {
             o.pos.copy(p0);
@@ -297,7 +300,7 @@ const SHOTS = {
         const m = S.m, T = targetOf(m).clone();
         const h = flat(new THREE.Vector3().subVectors(T, m.pos), flat(heading(m)));
         const d = rnd(260, 380);
-        const p0 = T.clone().addScaledVector(side(h), d * (Math.random() < 0.5 ? -1 : 1)).addScaledVector(h, -d * 0.35); p0.y = gnd(p0.x, p0.z) + 4;
+        const p0 = T.clone().addScaledVector(side(h), d * (S.sd || 1)).addScaledVector(h, -d * 0.35); p0.y = gnd(p0.x, p0.z) + 4;
         clearView(p0, T, 4);
         return (o, u) => {
             o.pos.copy(p0).lerp(T, 0.06 * ease(u));
@@ -342,7 +345,7 @@ const SHOTS = {
         };
     },
     blastOrbit(S) {
-        const P = S.p.clone(), a0 = rnd(0, Math.PI * 2), sw = rnd(0.35, 0.5) * (Math.random() < 0.5 ? -1 : 1), d = rnd(420, 520);
+        const P = S.p.clone(), a0 = rnd(0, Math.PI * 2), sw = rnd(0.35, 0.5) * (S.sd || 1), d = rnd(420, 520);
         return (o, u) => {
             const a = a0 + sw * ease(u);
             o.pos.set(P.x + Math.cos(a) * d, 0, P.z + Math.sin(a) * d); o.pos.y = Math.max(gnd(o.pos.x, o.pos.z) + 30, P.y + 45);
@@ -363,7 +366,7 @@ const SHOTS = {
     },
     lowDrift(S) {
         const P = S.p.clone(), a = rnd(0, Math.PI * 2), d = rnd(130, 190);
-        const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), s = side(dir).multiplyScalar(rnd(25, 40) * (Math.random() < 0.5 ? -1 : 1));
+        const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), s = side(dir).multiplyScalar(rnd(25, 40) * (S.sd || 1));
         return (o, u) => {
             o.pos.copy(P).addScaledVector(dir, d).addScaledVector(s, ease(u) * 2 - 1); o.pos.y = gnd(o.pos.x, o.pos.z) + 2.4;
             o.look.copy(P); o.look.y += 22;
@@ -419,27 +422,69 @@ const SHOTS = {
             look.lerp(want, 1 - Math.exp(-dt * 1.6));          // the operator lags behind the subject
             o.look.copy(look);
             const dist = p0.distanceTo(look);
-            o.fov = clamp(2 * Math.atan(frame * lerp(1.5, 1, ease(u)) / Math.max(100, dist)) * 57.3, 1.2, 20);   // slow zoom in
+            // zoom: starts wide, pushes in, overshoots a little and settles, like a hand on the rocker
+            const z = u < 0.35 ? lerp(2.2, 0.85, ease(u / 0.35)) : lerp(0.85, 1, smoothstep(0.35, 0.6, u));
+            o.fov = clamp(2 * Math.atan(frame * z / Math.max(100, dist)) * 57.3, 1.2, 24);
             o.hand = 0.0022;
         };
     },
     // DASHCAM: a car driving past on a road near the action
-    dashcam(S) {
+    dashcam(S, D) {
+        // a car on a road passing the scene. The dashcam is fixed to the windscreen: it looks
+        // straight down the road (hood and dashboard in the bottom of the frame), the car pitches
+        // on the road, brakes hard at a flash and jolts when the blast wave arrives. The road and
+        // the car interior are drawn by ui/dashcar.js.
         const P = (S.m ? (targetOf(S.m) || S.m.pos) : S.p || S.center || (S.tel && S.tel.root.position)).clone();
-        const a = rnd(0, Math.PI * 2), h = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), sd = side(h).multiplyScalar(Math.random() < 0.5 ? -1 : 1);
-        const near = S.m || S.p ? rnd(140, 260) : rnd(50, 90);
-        const start = P.clone().addScaledVector(sd, near).addScaledVector(h, -rnd(90, 160));
-        const speed = rnd(13, 19); let tt = 0;
-        S._speed = speed;
+        const near = S.m || S.p ? rnd(170, 280) : rnd(150, 210);
+        const a0 = rnd(0, Math.PI * 2);
+        const h = new THREE.Vector3(Math.cos(a0), 0, Math.sin(a0));
+        const sd = side(h).multiplyScalar(S.sd || 1);
+        // place the car so the scene sits ~20–26° off the road ahead when it matters (at the
+        // impact, or now for a blast), well inside the wide lens
+        const speed = rnd(14, 19);
+        const tAhead = S.m ? clamp(timeToImpact(S.m), 0, 12) : S.p ? 1.5 : 3;
+        const lead = near / Math.tan(rnd(0.36, 0.46)) + speed * tAhead;
+        const start = P.clone().addScaledVector(sd, near).addScaledVector(h, -lead);
+        const car = { speed, v: 0, pitch: 0, pv: 0, jolt: 0, braking: false, dist: 0, flashSeen: D ? D.blastT : -99 };
+        car.v = car.speed; S._car = car; S._speed = car.speed;
+        S._road = { start: start.clone(), h: h.clone(), len: 900, id: Math.random() };
+        let tt = 0;
         return (o, u, dt) => {
             tt += dt;
-            o.pos.copy(start).addScaledVector(h, speed * tt);
-            o.pos.y = gnd(o.pos.x, o.pos.z) + 1.35 + Math.sin(tt * 11) * 0.02 + Math.sin(tt * 23.7) * 0.012;
-            // looking down the road, turned a little toward what is happening
-            const toP = _a.subVectors(P, o.pos).setY(0).normalize();
-            const lk = h.clone().multiplyScalar(0.55).addScaledVector(toP, 0.45).normalize();
-            o.look.copy(o.pos).addScaledVector(lk, 40); o.look.y = o.pos.y + 1.5;
-            o.fov = 86; o.hand = 0.0012; o.roll = Math.sin(tt * 1.7) * 0.006;
+            if (D && D.blastT > car.flashSeen) {
+                car.flashSeen = D.blastT; car.braking = true;
+                const d = D.blastP ? D.blastP.distanceTo(o.pos) : 400;
+                car.waveAt = D.blastT + d / 343; car.waveK = clamp(500 / Math.max(80, d), 0.25, 1.4);
+            }
+            if (car.braking) { const dv = Math.min(car.v, 9 * dt); car.v -= dv; car.pv -= dv * 0.004; }
+            else car.v = lerp(car.v, car.speed, 1 - Math.exp(-dt * 0.4));
+            if (car.waveAt && D && D.t >= car.waveAt) { car.jolt = car.waveK; car.waveAt = 0; }
+            car.jolt = Math.max(0, car.jolt - dt * 1.4);
+            car.pv += (-car.pitch * 40 - car.pv * 7) * dt; car.pitch += car.pv * dt * 6;
+            car.dist += car.v * dt; S._speed = car.v;
+            o.pos.copy(start).addScaledVector(h, car.dist);
+            const g0 = gnd(o.pos.x, o.pos.z), g1 = gnd(o.pos.x + h.x * 4, o.pos.z + h.z * 4);
+            const slope = (g1 - g0) / 4, road = car.v / 18;
+            o.pos.y = g0 + 1.3 + (Math.sin(tt * 9.3) * 0.012 + Math.sin(tt * 21.1) * 0.006) * road + Math.sin(tt * 47) * 0.03 * car.jolt;
+            o.look.copy(o.pos).addScaledVector(h, 40);
+            o.look.y = o.pos.y + slope * 40 - 1.6 + car.pitch * 40 + Math.sin(tt * 31) * 0.6 * car.jolt;
+            o.fov = 64; o.hand = 0.0006 * road + car.jolt * 0.004;
+            o.roll = Math.sin(tt * 1.3) * 0.004 * road + Math.sin(tt * 37) * 0.02 * car.jolt;
+            o.near = 0.05;
+        };
+    },
+    // CCTV: a security camera fixed high on the corner of a building near the action
+    cctv(S) {
+        const b = S.cctvB, P = S.cctvP.clone();
+        const c = b.center, hx = b.size.x / 2, hz = b.size.z / 2;
+        const sx = P.x > c.x ? 1 : -1, sz = P.z > c.z ? 1 : -1;
+        const pos = new THREE.Vector3(c.x + sx * (hx + 0.35), b.box.max.y - 0.6, c.z + sz * (hz + 0.35));
+        const look = P.clone(); look.y = gnd(P.x, P.z) + (S.m ? 18 : 6);
+        const pan = side(flat(new THREE.Vector3().subVectors(look, pos))).multiplyScalar(S.m ? 0 : 25);
+        return (o, u) => {
+            o.pos.copy(pos);
+            o.look.copy(look).addScaledVector(pan, Math.sin(u * Math.PI) - 0.5);
+            o.fov = 70; o.hand = 0; o.roll = 0;
         };
     },
     // ---- war: an interceptor climbing to meet a threat
@@ -456,16 +501,20 @@ const SHOTS = {
     },
 };
 
-// which shots each act may use, and how long they run
+// Each act is edited as a sequence: establish (wide), then come closer, then another point of
+// view. A step lists the shots that can fill it; the first step opens the act.
 const ACTS = {
-    IDLE: { shots: ['vista', 'rowDolly', 'heroLow', 'tele', 'orbit', 'crane', 'dashcam'], dur: [6, 8] },
-    PREP: { shots: ['heroLow', 'crane', 'detail', 'tele', 'orbit'], dur: [4.5, 6.5] },
-    LAUNCH: { shots: ['padLow', 'teleTrack', 'underChase', 'skyWide', 'onboard', 'newsZoom'], dur: [4, 5.5] },
-    FLIGHT: { shots: ['parallel', 'overShoulder', 'groundTele', 'flyBy', 'underChase', 'onboard', 'onboard', 'newsZoom'], dur: [4.5, 6] },
-    IMPACT: { shots: ['targetWait', 'targetClose', 'dashcam', 'newsZoom', 'onboard'], dur: [3, 4.5] },
-    BLAST: { shots: ['blastFar', 'blastLow', 'blastOrbit', 'dashcam', 'newsZoom'], dur: [4, 5.5] },
-    AFTER: { shots: ['smokeWide', 'lowDrift', 'highLook', 'newsZoom', 'dashcam'], dur: [6, 7.5] },
+    IDLE: { seq: [['vista'], ['rowDolly', 'tele'], ['heroLow', 'orbit', 'crane'], ['dashcam', 'tele'], ['detail', 'orbit']], dur: [6, 8] },
+    PREP: { seq: [['tele', 'heroLow'], ['detail'], ['crane', 'orbit'], ['heroLow', 'newsZoom']], dur: [4.5, 6.5] },
+    LAUNCH: { seq: [['padLow', 'teleTrack'], ['onboard', 'underChase'], ['skyWide', 'newsZoom'], ['dashcam', 'teleTrack']], dur: [4, 5.5] },
+    FLIGHT: { seq: [['parallel', 'overShoulder'], ['groundTele', 'newsZoom'], ['onboard'], ['flyBy', 'underChase', 'parallel']], dur: [4.5, 6] },
+    IMPACT: { seq: [['targetWait', 'newsZoom'], ['cctv', 'dashcam', 'targetClose']], dur: [3, 4.5] },
+    BLAST: { seq: [['blastFar'], ['cctv', 'blastLow', 'dashcam'], ['newsZoom', 'blastOrbit']], dur: [4, 5.5] },
+    AFTER: { seq: [['smokeWide'], ['newsZoom'], ['cctv', 'lowDrift', 'dashcam'], ['highLook', 'smokeWide']], dur: [6, 7.5] },
 };
+for (const A of Object.values(ACTS)) A.shots = [...new Set(A.seq.flat())];
+// a shot in these styles shows the moment of impact in its own footage before the film cuts away
+const WITNESS = new Set(['cctv', 'dash', 'news']);
 
 export class Director {
     constructor() {
@@ -475,7 +524,7 @@ export class Director {
         this.lastImpactRef = null; this.blastT = -99; this.blastP = null;
         this.out = { pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 45, roll: 0 };
         // look requests read by the renderer / audio / sim each frame
-        this.fx = { mono: 0, fade: 0, bars: 0, slow: 1, duck: 1 };
+        this.fx = { mono: 0, fade: 0, bars: 0, slow: 1, duck: 1, glitch: 0 };
         this.monoWant = 0; this.fadeWant = 0;
         this.caption = ''; this.capFresh = false;
         this.cutFlag = false;
@@ -503,7 +552,18 @@ export class Director {
         const li = W.lastImpact;
         if (li && li !== this.lastImpactRef) {
             this.lastImpactRef = li;
-            if (li.t <= t + 0.5) { this.blastT = t; this.blastP = li.p.clone(); return { act: 'BLAST', subj: { p: li.p, from: this.cur ? this.cur.o.pos.clone() : null }, hard: true }; }
+            if (li.t <= t + 0.5) {
+                this.blastT = t; this.blastP = li.p.clone();
+                // a security camera, dashcam or news crew already on it: its own footage shows the
+                // hit for a moment, then the film camera takes over
+                if (this.cur && this.act === 'IMPACT' && WITNESS.has(this.cur.style)) { this.witnessUntil = t + 2.2; this.witnessP = li.p.clone(); }
+                else { this.witnessUntil = 0; return { act: 'BLAST', subj: { p: li.p, from: this.cur ? this.cur.o.pos.clone() : null }, hard: true }; }
+            }
+        }
+        if (this.witnessUntil) {
+            if (t < this.witnessUntil && this.cur && (this.cur.alive || this.cur.style === 'cctv')) return { act: this.act, subj: this.cur.subj, witness: true };
+            this.witnessUntil = 0;
+            return { act: 'BLAST', subj: { p: this.witnessP, from: this.cur ? this.cur.o.pos.clone() : null }, hard: true };
         }
         if (this.act === 'BLAST' && t - this.blastT < 8.5) return { act: 'BLAST', subj: this.cur ? this.cur.subj : { p: this.blastP } };
         const { ours, foes } = this._subjects(W, t);
@@ -540,42 +600,69 @@ export class Director {
         return { tel: pick(tels.filter(x => !x.extra).concat(pick(tels))) };
     }
 
+    _focus(subj) {
+        if (!subj) return null;
+        if (subj.m) return targetOf(subj.m) || subj.m.pos;
+        return subj.p || subj.center || (subj.tel && subj.tel.root.position) || null;
+    }
+    // a building near the action that could carry a security camera
+    _cctvFor(W, P) {
+        if (!P || !W.structures) return null;
+        let best = null, bd = 1e9;
+        for (const b of W.structures) {
+            if (!b.alive || !b.size || b.size.y < 5 || (b.type && /radar|vehicle|tank/.test(b.type))) continue;
+            const d = Math.hypot(b.center.x - P.x, b.center.z - P.z);
+            if (d < 45 || d > 300) continue;
+            const sc = Math.abs(d - 120) + Math.random() * 40;
+            if (sc < bd) { bd = sc; best = b; }
+        }
+        return best;
+    }
+    _feasible(type, subj, W) {
+        const m = subj && subj.m;
+        if (type === 'onboard') return !!(m && m.model);
+        if (type === 'flyBy' || type === 'underChase') return !!(m && m.pos.y - gnd(m.pos.x, m.pos.z) < 350);
+        if (type === 'cctv') return !!subj && !!this._cctvFor(W, this._focus(subj));
+        if (['heroLow', 'crane', 'tele', 'detail', 'orbit'].includes(type)) return !!(subj && subj.tel);
+        if (['targetWait', 'targetClose'].includes(type)) return !!(m && targetOf(m));
+        if (['parallel', 'overShoulder', 'groundTele', 'padLow', 'teleTrack', 'skyWide'].includes(type)) return !!m;
+        if (type.startsWith('blast') || type === 'smokeWide' || type === 'lowDrift' || type === 'highLook') return !!(subj && subj.p);
+        return true;
+    }
+
     _newShot(dec, W, t) {
         const A = ACTS[dec.act];
-        let pool = A.shots;
-        if (dec.act === 'FLIGHT' && dec.subj && dec.subj.m) {
-            const m = dec.subj.m, agl = m.pos.y - gnd(m.pos.x, m.pos.z);
-            // high above the ground an empty sky says nothing: frame the ground or the target
-            if (agl > 350) pool = pool.filter(x => x !== 'flyBy' && x !== 'underChase');
-        }
-        if (dec.subj && dec.subj.m && !dec.subj.m.model) pool = pool.filter(x => x !== 'onboard');
-        let list = dec.only ? [dec.only] : pool.filter(s => !this.recent.includes(s));
-        if (!list.length) list = pool;
-        // key beats open with their strongest shot
-        let type = pick(list);
-        if (dec.hard && dec.act === 'BLAST') type = 'blastFar';
-        if (dec.hard && dec.act === 'LAUNCH') type = Math.random() < 0.65 ? 'padLow' : 'teleTrack';
-        if (dec.hard && dec.act === 'IMPACT') type = 'targetWait';
+        if (dec.act !== this.act || dec.hard) { this.step = 0; this.sideSign = Math.random() < 0.5 ? -1 : 1; }
+        else this.step = (this.step || 0) + 1;
+        const n = A.seq.length;
+        const stepIdx = this.step < n ? this.step : Math.max(0, n - 2 + ((this.step - n) % 2));
+        const subjFor = (type) => (dec.act === 'IDLE' ? this._idleSubject(W, type) : dec.subj);
+        const ok = (type) => this._feasible(type, subjFor(type), W);
+        let list = dec.only ? [dec.only] : A.seq[stepIdx].filter(x => ok(x) && x !== (this.cur && this.cur.type));
+        if (!list.length) list = A.shots.filter(x => ok(x) && !this.recent.includes(x));
+        if (!list.length) list = A.shots.filter(ok);
+        let type = list.length ? pick(list) : 'vista';
         if (this.force && SHOTS[this.force]) type = this.force;      // test hook
-        const subj = dec.act === 'IDLE' ? this._idleSubject(W, type) : dec.subj;
+        const subj = Object.assign({}, subjFor(type) || { center: W.batteryCenter });
+        subj.sd = this.sideSign || 1;
+        if (type === 'cctv') { subj.cctvP = (this._focus(subj) || W.batteryCenter).clone(); subj.cctvB = this._cctvFor(W, subj.cctvP); }
         let dur = rnd(A.dur[0], A.dur[1]);
-        if (dec.act === 'IMPACT') dur = Math.max(2.5, (dec.tti || 4) + 1);   // hold until it lands
+        // the last seconds: hold one camera, then cut to a second one for the very end
+        if (dec.act === 'IMPACT') { const tti = dec.tti || 4; dur = this.step === 0 && tti > 4.2 ? tti - 2.2 : tti + 1.2; }
         const sh = new Shot(type, dec.act, subj, dur);
-        // build it; if another vehicle stands in the way, try another set-up (or another shot)
         for (let k = 0; k < 8; k++) {
-            sh.o.up = null; sh.o.roll = 0;
-            try { sh.ev = SHOTS[sh.type](subj); sh.ev(sh.o, 0, 1 / 60); } catch (e) { sh.ev = null; if (this.debug) console.warn('[cine]', sh.type, e); }
-            if (sh.ev && Number.isFinite(sh.o.pos.x + sh.o.pos.y + sh.o.look.x) && (sh.type === 'onboard' || !occluded(sh.o.pos, sh.o.look, W.tels, subj && subj.tel))) break;
+            sh.o.up = null; sh.o.roll = 0; sh.o.near = 0;
+            try { sh.ev = SHOTS[sh.type](subj, this); sh.ev(sh.o, 0, 1 / 60); } catch (e) { sh.ev = null; if (this.debug) console.warn('[cine]', sh.type, e); }
+            const free = sh.type === 'onboard' || sh.type === 'cctv' || sh.type === 'dashcam';
+            if (sh.ev && Number.isFinite(sh.o.pos.x + sh.o.pos.y + sh.o.look.x) && (free || !occluded(sh.o.pos, sh.o.look, W.tels, subj && subj.tel))) break;
             sh.ev = null;
-            if (k >= 3 && !dec.only && !dec.hard) sh.type = pick(pool);
-            sh.ev = sh.ev || null;
+            if (k >= 3 && !dec.only && list.length > 1) sh.type = pick(list);
         }
-        if (!sh.ev) { sh.ev = SHOTS.vista({ center: W.batteryCenter }); sh.type = 'vista'; }
+        if (!sh.ev) { sh.subj = { center: W.batteryCenter, sd: 1 }; sh.ev = SHOTS.vista(sh.subj); sh.type = 'vista'; }
         sh.style = STYLE[sh.type] || 'film';
-        // some film shots are hand-held: a camera operator on the ground, breathing, flinching
         if (sh.style === 'film' && ['padLow', 'blastLow', 'targetClose', 'lowDrift', 'heroLow', 'teleTrack'].includes(sh.type) && Math.random() < 0.45) sh.style = 'hand';
         sh.mono = sh.style !== 'film' && sh.style !== 'hand' ? 0 : dec.act === 'IMPACT' ? 1 : (dec.act === 'AFTER' && sh.type === 'lowDrift') ? 0.85 : (dec.act === 'PREP' && sh.type === 'detail') ? 0.7 : 0;
-        this.recent.push(type); if (this.recent.length > 3) this.recent.shift();
+        this.recent.push(sh.type); if (this.recent.length > 3) this.recent.shift();
         return sh;
     }
 
@@ -616,7 +703,8 @@ export class Director {
         if (!cur) { change = true; hardCut = true; }
         else if (urgent && dec.act !== cur.act) { change = true; hardCut = true; }
         else if (dec.hard) { change = true; hardCut = true; }
-        else if (!cur.alive && dec.act !== 'BLAST') { change = true; hardCut = true; }
+        else if (dec.witness) { cur.dur = Math.max(cur.dur, cur.t + 0.1); }
+        else if (!cur.alive && dec.act !== 'BLAST' && !(cur.style === 'cctv' && (cur.lost || 0) < 1.6)) { change = true; hardCut = true; }
         else if (cur.t >= cur.dur) change = true;
         if (change) {
             const sh = this._newShot(dec, W, t);
@@ -631,8 +719,21 @@ export class Director {
             // the braam lands with the blast sound, which reaches this camera late
             if (sh.act === 'BLAST' && dec.hard && this.blastP) this.events.push({ n: 'braam', d: Math.max(0, sh.o.pos.distanceTo(this.blastP) / 343 - 0.15) });
             if (this.prev) this.events.push({ n: 'whoosh', d: 0 });
+            // switching between different feeds (CCTV, news, dashcam, onboard): a short signal glitch
+            if (cur && cur.style !== sh.style && (!['film', 'hand'].includes(cur.style) || !['film', 'hand'].includes(sh.style))) this.fx.glitch = 1;
+            if (sh.style === 'news' && t - (this.lastNewsT ?? -99) > 30) { this.events.push({ n: 'sting', d: 0 }); this.newsSting = t; }
+            if (sh.style === 'news') this.lastNewsT = t;
             this.cur = sh; this.act = sh.act;
             this.style = sh.style; this.headline = this._headline(sh.act, sh, W);
+            const tg = (W.targetName || 'SEKTOR UTARA').toUpperCase();
+            this.subline = { IDLE: 'SITUASI TERKINI · WILAYAH SELATAN', PREP: 'LAPORAN LANGSUNG · BATERAI RUDAL', LAUNCH: 'LAPORAN LANGSUNG · BATERAI RUDAL',
+                FLIGHT: `PEMANTAUAN UDARA · ARAH ${tg}`, IMPACT: `LAPORAN LANGSUNG · ${tg}`, BLAST: `LAPORAN LANGSUNG · ${tg}`, AFTER: `DAMPAK SERANGAN · ${tg}` }[sh.act] || '';
+            if (sh.style === 'cctv') {
+                const B = sh.subj.cctvB, nm = (B.compound && B.compound.name) || (B.compound && B.compound.label) || 'GEDUNG';
+                const n = 1 + (Math.abs(Math.round(B.center.x * 7 + B.center.z * 3)) % 16);
+                this.cctvName = `CAM ${String(n).padStart(2, '0')} · ${String(nm).toUpperCase()} · SUDUT ${B.center.z > sh.o.pos.z ? 'UTARA' : 'SELATAN'}`;
+                this.cctvCh = `NVR-${String(n).padStart(2, '0')}`;
+            }
             const cap = this._caption(dec, sh, W);
             if (cap !== this.caption) { this.caption = cap; this.capFresh = true; }
         }
@@ -661,6 +762,15 @@ export class Director {
             o.pos.copy(sh.o.pos); o.look.copy(sh.o.look); o.fov = sh.o.fov; o.roll = sh.o.roll; o.hand = sh.o.hand; o.up = sh.o.up;
         }
         if (sh.style === 'hand') o.hand = Math.max(o.hand, 0.002) * 3.2;
+        o.near = sh.o.near || 0;
+        // a security camera whose building is hit: the picture breaks up, then the signal is gone
+        this.signalLost = false;
+        if (sh.style === 'cctv' && sh.subj.cctvB) {
+            const B = sh.subj.cctvB, bp = this.blastP;
+            if (bp && t - this.blastT < 0.3 && bp.distanceTo(sh.o.pos) < 160) this.fx.glitch = 1;
+            if (!B.alive || (bp && t - this.blastT < 3 && bp.distanceTo(sh.o.pos) < 45)) { sh.lost = (sh.lost || 0) + dt; this.signalLost = sh.lost > 0.25; }
+            if ((sh.lost || 0) > 1.6) sh.dur = 0;
+        }
         if (!Number.isFinite(o.pos.x + o.pos.y + o.pos.z + o.look.x + o.look.y + o.look.z + o.fov)) {
             // a shot produced garbage: drop it and frame the battery instead
             this.cur = this._newShot({ act: 'IDLE', subj: null }, W, t); this.cur.type = 'vista';
@@ -686,8 +796,9 @@ export class Director {
         F.mono = lerp(F.mono, sh.mono, 1 - Math.exp(-dt * (sh.act === 'BLAST' ? 30 : 2.5)));
         if (sh.act === 'BLAST') F.mono = 0;
         F.fade = Math.max(0, F.fade - dt / 0.7);
+        F.glitch = Math.max(0, F.glitch - dt / 0.35);
         // a detonation: a moment of slow motion, then back to speed
-        F.slow = since < 3.2 ? lerp(0.4, 1, smoothstep(1.4, 3.2, since)) : 1;
+        F.slow = since < 3.2 && (sh.style === 'film' || sh.style === 'hand') ? lerp(0.4, 1, smoothstep(1.4, 3.2, since)) : 1;
         // the world goes quiet in the last seconds before an impact; the blast sound comes back on
         // its own, delayed by distance
         const wantDuck = this.act === 'IMPACT' ? lerp(1, 0.18, smoothstep(5, 1.5, dec.tti ?? 5)) : 1;
@@ -695,7 +806,7 @@ export class Director {
         // score: a low drone whose tension follows the story; real footage (news, dashcam,
         // onboard) carries less of it; it drops out at the flash and creeps back in after
         const base = { IDLE: 0.25, PREP: 0.45, LAUNCH: 0.75, FLIGHT: 0.55, IMPACT: 1, BLAST: 0.15, AFTER: 0.35 }[this.act] ?? 0.3;
-        const real = sh.style === 'news' || sh.style === 'dash' || sh.style === 'onboard' ? 0.45 : 1;
+        const real = sh.style === 'film' || sh.style === 'hand' ? 1 : 0.35;
         const sil = since < 2.6 ? 0 : smoothstep(2.6, 7, since);
         this.score.tension = lerp(this.score.tension, base * real * (since < 7 ? sil : 1), 1 - Math.exp(-dt * 1.5));
         this.score.riser = this.act === 'IMPACT' ? smoothstep(6, 0.3, dec.tti ?? 6) : 0;

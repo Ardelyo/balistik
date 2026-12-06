@@ -224,7 +224,12 @@ Kamera **SINEMATIK** (`7`) adalah sutradara otomatis. Kamu bermain seperti biasa
 - **Babak cerita** (yang paling mendesak menang): ledakan → detik-detik sebelum jatuh → peluncuran → terbang → asap sesudahnya → peluncur bersiap → siaga.
 - **Sekitar 25 shot**: kamera rendah mendorong pelan, crane, lensa tele dari jauh, close-up detail, orbit, kamera di samping rudal, kamera menunggu di depan jalur, kamera darat menatap jejak yang datang, ledakan dari 1 km (kilatan dulu, suara menyusul), dan asap dari jauh.
 - **Tempo**: tiap shot 4–7 detik. Shot berdekatan disambung luncuran halus 1,8 detik; momen kunci (penyalaan, ledakan, detik terakhir) selalu potongan keras. Kamera menghindari kendaraan yang menghalangi.
-- **Gaya rekaman**: film (layar lebar 2.39:1, grading dingin-hangat, grain), kamera tangan yang goyang, **siaran berita** (KBN LANGSUNG, judul, teks berjalan, lensa sangat panjang), **dashcam** (mobil yang lewat, lensa lebar murahan, REC dan jam), dan **kamera onboard** (menghadap belakang saat dorong, hidung saat menukik).
+- **Mudah diikuti**: tiap babak disunting berurutan, dari gambar lebar ke dekat lalu sudut lain. Kamera tetap di satu sisi aksi (aturan 180°). Kalau CCTV, dashcam, atau kru berita sedang merekam saat rudal jatuh, hantaman diperlihatkan dulu lewat rekaman itu selama dua detik, baru dipotong ke kamera film. Perpindahan antar-sumber rekaman diberi gangguan sinyal singkat.
+- **Gaya rekaman**: film (layar lebar 2.39:1, grading dingin-hangat, grain) dan kamera tangan yang goyang, ditambah rekaman "asli" dari lokasi:
+  - **Dashcam**: mobil yang melaju di jalan aspal dekat lokasi, dengan kap mesin dan dasbor di bawah layar. Pengemudi mengerem mendadak saat melihat kilatan, dan mobil terguncang saat gelombang ledakan tiba. Ada teks perekam (jam, km/jam, REC) dan suara mesin dari dalam kabin.
+  - **Siaran berita KBN**: intro "BERITA TERKINI" dengan jingle, logo, label LANGSUNG dengan jam, judul dua baris yang berganti sesuai kejadian, dan teks berjalan. Operator kamera memakai lensa sangat panjang: mulai lebar, zoom masuk, sedikit kelewatan, lalu pas.
+  - **CCTV gedung**: kamera keamanan di sudut gedung dekat sasaran, 12 fps, warna pucat, nama kamera dan jam. Kalau gedungnya kena, gambarnya pecah lalu muncul **TIDAK ADA SINYAL**.
+  - **Kamera onboard**: menghadap belakang saat dorong, ke hidung saat menukik.
 - **Momen sunyi**: menjelang jatuh, gambar menjadi hitam-putih, suara dunia meredup, hitungan mundur muncul, dan detak jantung terdengar. Saat ledakan ada gerak lambat sebentar, lalu dentuman dan *braam* tiba bersama suara ledakan.
 - **Musik**: dengung rendah yang tegangannya mengikuti cerita, *riser* menjelang jatuh, desir halus saat kamera meluncur.
 
