@@ -514,7 +514,7 @@ body.cinema #telemetry { display: none; }
 #cine-ov { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; font-family: var(--sans); }
 body.cinema #cine-ov { display: block; }
 #cine-ov > div { position: absolute; inset: 0; opacity: 0; }
-body[data-cstyle="news"] #cine-ov .ov-news, body[data-cstyle="phone"] #cine-ov .ov-news, body[data-cstyle="interview"] #cine-ov .ov-news, body[data-cstyle="dash"] #cine-ov .ov-dash, body[data-cstyle="onboard"] #cine-ov .ov-onb { opacity: 1; }
+body[data-cstyle="news"] #cine-ov .ov-news, body[data-cstyle="studio"] #cine-ov .ov-news, body[data-cstyle="phone"] #cine-ov .ov-news, body[data-cstyle="interview"] #cine-ov .ov-news, body[data-cstyle="dash"] #cine-ov .ov-dash, body[data-cstyle="onboard"] #cine-ov .ov-onb { opacity: 1; }
 body[data-cstyle="news"] #cine-cap, body[data-cstyle="dash"] #cine-cap, body[data-cstyle="onboard"] #cine-cap .cap { visibility: hidden; }
 /* footage feeds take the whole screen: the game HUD steps further back */
 body.cinema[data-cstyle="news"] #hud-tl, body.cinema[data-cstyle="dash"] #hud-tl, body.cinema[data-cstyle="cctv"] #hud-tl, body.cinema[data-cstyle="onboard"] #hud-tl,
@@ -600,3 +600,22 @@ body[data-cstyle="interview"] .ov-news .lt { display: none; }
 .ov-news .iv-tag { grid-row: 1 / 3; background: #0b1424; color: #fff; font-weight: 800; letter-spacing: .1em; font-size: clamp(8px, .9vw, 11px); writing-mode: vertical-rl; transform: rotate(180deg); padding: .4em .3em; text-align: center; }
 .ov-news .iv-name { color: #0b1424; font-weight: 900; font-size: clamp(13px, 1.8vw, 23px); padding: .3em .8em 0; letter-spacing: .02em; }
 .ov-news .iv-role { color: #44506a; font-weight: 700; font-size: clamp(9px, 1.1vw, 14px); padding: .1em .8em .4em; letter-spacing: .04em; }
+
+/* ---- live news channel (camera mode BERITA): studio, press room, video call, field reporter, replay */
+body[data-cstyle="studio"] #cine-cap { visibility: hidden; }
+body.cinema[data-cstyle="studio"] #hud-tl, body.cinema[data-cstyle="studio"] #hud-tr { opacity: 0; }
+body.cinema[data-cstyle="studio"] #map-panel:not(:hover) { opacity: .1; }
+body[data-cstyle="studio"] .ov-news .lt { animation: ltIn .55s cubic-bezier(.2,.8,.2,1) both; }
+body[data-cstyle="studio"] .ov-news .iv { display: flex; bottom: calc(5% + 2.2em + 4.3em); }
+body[data-cstyle="studio"] .ov-news .iv-quote { max-width: 62%; font-size: clamp(12px, 1.55vw, 20px); }
+body[data-cstyle="studio"] .ov-news .iv-plate { animation-delay: .15s; }
+.ov-rcv { display: none; position: absolute !important; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 1 !important; }
+body.replaying .ov-rcv { display: block; }
+.ov-replay { display: none; opacity: 1 !important; }
+body.replaying .ov-replay { display: block; }
+.ov-replay .rp-box { position: absolute; top: calc(6% + 3.8em); left: 4%; display: flex; flex-direction: column; gap: .5em; align-items: flex-start; }
+.ov-replay .rp-badge { background: #f4f6fa; color: #0b1424; font-weight: 900; letter-spacing: .12em; padding: .35em .8em; font-size: clamp(11px, 1.5vw, 19px); border-left: 6px solid #e4202f; animation: ltIn .45s cubic-bezier(.2,.8,.2,1) both; }
+.ov-replay .rp-sub { color: #fff; font-size: clamp(8px, .9vw, 11px); letter-spacing: .16em; font-weight: 700; text-shadow: 0 1px 3px #000; }
+.ov-replay .rp-bar { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, #e4202f, #ff6a74); transform-origin: left; animation: rpBar 7s linear both; }
+@keyframes rpBar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+body.replaying .ov-news .src { display: none; }

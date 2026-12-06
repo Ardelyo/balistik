@@ -15,6 +15,7 @@ import { Nukes, nukeHOB, nukeRings } from './game/nuclear.js';
 import { Submunitions } from './game/submunitions.js';
 import { Player, J as SKEL } from './game/player.js';
 import { Civilians } from './game/civilians.js';
+import { Newsroom } from './ui/newsroom.js';
 import { WeaponPanel } from './ui/weaponPanel.js';
 import { Battery, scatterTargets } from './game/launcher.js';
 import { Debris } from './game/debris.js';
@@ -324,7 +325,7 @@ function buildWorld() {
         playCountdownPip(base.x, base.y + 2, base.z, true);
         state.fired++;
         state.track = m;
-        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && W.rig.mode !== 'PLAYER' && W.rig.mode !== 'CINE' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
+        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && W.rig.mode !== 'PLAYER' && W.rig.mode !== 'CINE' && W.rig.mode !== 'NEWS' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
     };
     const rig = new CameraRig(camera, canvas);
     const post = new Post(renderer, scene, camera, Q);
@@ -475,8 +476,8 @@ function spawnPlayer(post) {
     toast(`PEMAIN · ${POSTS[post]}`);
 }
 function syncCamLabel() {
-    $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN', PLAYER: 'PEMAIN', CINE: 'SINEMATIK' })[W.rig.mode];
-    const on = W.rig.mode === 'CINE';
+    $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN', PLAYER: 'PEMAIN', CINE: 'SINEMATIK', NEWS: 'BERITA' })[W.rig.mode];
+    const on = W.rig.mode === 'CINE' || W.rig.mode === 'NEWS';
     if (on !== document.body.classList.contains('cinema')) {
         document.body.classList.toggle('cinema', on);
         if (on) toast('SINEMATIK · SUTRADARA OTOMATIS · 7');
@@ -652,6 +653,8 @@ function bindUI() {
         if (e.code === 'Digit3') { W.rig.setMode('TEL'); syncCamLabel(); }
         if (e.code === 'Digit4') { W.rig.setMode('TARGET'); syncCamLabel(); }
         if (e.code === 'Digit6' || e.code === 'KeyP') { W.rig.setMode('PLAYER'); syncCamLabel(); }
+        if (e.code === 'Digit8') { W.rig.setMode(W.rig.mode === 'NEWS' ? 'FOLLOW' : 'NEWS'); syncCamLabel(); if (W.rig.mode === 'NEWS') toast('SIARAN BERITA LANGSUNG · 8 UNTUK KELUAR · B SUARA PENYIAR'); }
+        if (e.code === 'KeyB' && W.rig.mode === 'NEWS' && W.news) { W.news.speakOn = !W.news.speakOn; if (!W.news.speakOn) W.news.silence(); toast(W.news.speakOn ? 'SUARA PENYIAR · NYALA' : 'SUARA PENYIAR · MATI'); }
         if (e.code === 'Digit7') { W.rig.setMode(W.rig.mode === 'CINE' ? 'FOLLOW' : 'CINE'); syncCamLabel(); }
         if (W.rig.mode === 'PLAYER') {
             if (e.code === 'KeyB') { W.player.thirdPerson = !W.player.thirdPerson; toast(W.player.thirdPerson ? 'KAMERA · ORANG KETIGA' : 'KAMERA · ORANG PERTAMA'); }
@@ -916,13 +919,15 @@ const env = { sunDir: new THREE.Vector3(), sunStrength: 1, skyCol: new THREE.Col
 const _fx = { fpv: 0, lost: 0, heat: 0, cine: 0, mono: 0, fade: 0, bars: 0, news: 0, dash: 0, cctv: 0, glitch: 0, nosig: 0, phone: 0 };
 // cinematic camera: caption under the letterbox and the audio duck it asks for
 let _capTxt = null, _capLive = null, _tickT = 0;
+// the object whose look and audio requests apply: the Director, or the news desk (which hands over to the Director for field footage)
+function activeView() { return W.rig.mode === 'NEWS' ? W.rig.desk.view : W.rig.director; }
 function cineFrame() {
-    const D = W.rig.director;
+    const D = activeView();
     setCineDuck(D.fx.duck);
     setCineScore(!state.paused, D.score.tension, D.score.riser, D.style === 'dash' && D.cur && D.cur.subj._car ? clamp(D.cur.subj._car.v / 18, 0.15, 1) : 0);
     while (D.events.length) { const e = D.events.shift(); cineCue(e.n, e.d); }
     if (document.body.dataset.cstyle !== D.style) document.body.dataset.cstyle = D.style;
-    document.body.classList.toggle('news-sting', D.style === 'news' && D.newsSting != null && state.elapsed - D.newsSting < 1.7);
+    document.body.classList.toggle('news-sting', (D.style === 'news' || D.style === 'studio') && D.newsSting != null && state.elapsed - D.newsSting < 1.7);
     document.body.style.setProperty('--lt-delay', D.newsSting != null && state.elapsed - D.newsSting < 1.7 ? '1.5s' : '.1s');
     document.body.classList.toggle('cctv-lost', D.style === 'cctv' && D.signalLost);
     const ov = $('cine-ov');
@@ -931,17 +936,20 @@ function cineFrame() {
         // a wall clock from the in-game time of day
         const tod = ((state.time ?? 0.5) * 24 + 24) % 24, sec = Math.floor(state.elapsed) % 60;
         const clk = `${String(Math.floor(tod)).padStart(2, '0')}:${String(Math.floor((tod % 1) * 60)).padStart(2, '0')}`;
-        if (D.style === 'news' || D.style === 'phone' || D.style === 'interview') {
+        if (D.style === 'news' || D.style === 'phone' || D.style === 'interview' || D.style === 'studio') {
             const hl = ov.querySelector('.hl'); if (hl.textContent !== D.headline) hl.textContent = D.headline;
-            ov.querySelector('.src').textContent = D.style === 'phone' ? '' : D.style === 'interview' ? 'WAWANCARA · KAMERA KBN' : 'KAMERA KBN · TELE';
+            const tg = ov.querySelector('.tag'), tgt = D.tag || 'BERITA TERKINI'; if (tg.textContent !== tgt) tg.textContent = tgt;
+            ov.querySelector('.src').textContent = D.style === 'studio' ? (D.src || '') : D.style === 'phone' ? '' : D.style === 'interview' ? 'WAWANCARA · KAMERA KBN' : 'KAMERA KBN · TELE';
             const iv = D.interview;
             if (iv) {
-                ov.querySelector('.iv-name').textContent = iv.name; ov.querySelector('.iv-role').textContent = iv.role;
-                const q = ov.querySelector('.iv-quote'), txt = iv.line ? `“${iv.line}”` : '';
-                if (q.textContent !== txt) { q.textContent = txt; q.classList.remove('in'); void q.offsetWidth; if (txt) q.classList.add('in'); }
-            }
+                ov.querySelector('.iv-name').textContent = iv.name; ov.querySelector('.iv-role').textContent = iv.role; ov.querySelector('.iv-tag').textContent = iv.tag || 'WAWANCARA';
+                ov.querySelector('.iv-plate').style.display = iv.plate === false || !iv.name ? 'none' : '';
+                const q = ov.querySelector('.iv-quote'), txt = iv.line ? (iv.q === false ? iv.line : `“${iv.line}”`) : '';
+                if (q.textContent !== txt) { q.textContent = txt; q.style.animationDuration = `${iv.dur || 3.6}s`; q.classList.remove('in'); void q.offsetWidth; if (txt) q.classList.add('in'); }
+            } else { const q = ov.querySelector('.iv-quote'); if (q.textContent) { q.textContent = ''; q.classList.remove('in'); } }
             document.body.classList.toggle('cine-warn', D.style === 'phone' && D.warnT != null && state.elapsed - D.warnT < 3.5);
             // ticker: live figures
+            if (D.style === 'studio' && D.src === undefined) { /* nothing */ }
             if (!_tickT || state.elapsed - _tickT > 4) {
                 _tickT = state.elapsed;
                 const S = W.civ.stats, items = [];
@@ -992,31 +1000,41 @@ function postFx() {
     }
     if (W.sky.exposure) renderer.toneMappingExposure = W.sky.exposure * ek;
     _fx.fpv = f.active ? 1 : 0; _fx.lost = f.active ? f.lost : 0; _fx.heat = f.active ? f.heat : 0;
-    const cineOn = W.rig.mode === 'CINE', D = W.rig.director.fx;
-    const st = cineOn ? W.rig.director.style : '';
+    const cineOn = W.rig.mode === 'CINE' || W.rig.mode === 'NEWS', V = activeView(), D = V.fx;
+    const st = cineOn ? V.style : '';
     const filmic = st === 'film' || st === 'hand';
     _fx.cine = filmic ? 1 : 0; _fx.mono = cineOn ? D.mono : 0; _fx.fade = cineOn ? D.fade : 0; _fx.bars = filmic ? D.bars : 0;
-    _fx.news = st === 'news' || st === 'interview' || st === 'phone' ? 1 : 0; _fx.dash = st === 'dash' ? 1 : 0; _fx.phone = st === 'phone' ? 1 : 0;
+    _fx.news = st === 'news' || st === 'interview' || st === 'phone' || st === 'studio' ? 1 : 0; _fx.dash = st === 'dash' ? 1 : 0; _fx.phone = st === 'phone' ? 1 : 0;
     if (st === 'onboard') { _fx.fpv = 0.85; }
-    _fx.cctv = st === 'cctv' ? 1 : 0; _fx.glitch = cineOn ? D.glitch : 0; _fx.nosig = cineOn && st === 'cctv' && W.rig.director.signalLost ? 1 : 0;
+    _fx.cctv = st === 'cctv' ? 1 : 0; _fx.glitch = cineOn ? D.glitch : 0; _fx.nosig = cineOn && st === 'cctv' && V.signalLost ? 1 : 0;
     return _fx;
 }
 
+function renderFrame(dt, rawDt) {
+    const NW = W.rig.mode === 'NEWS' && W.news ? W.news : null, desk = W.rig.desk;
+    // the studio's video wall shows a live picture of the battlefield
+    if (NW && desk.mode !== 'FIELD' && desk.beat && desk.beat.set === 'studio') NW.renderWall(renderer, scene, NW.wallFocus, state.elapsed);
+    W.post.render(dt, state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness, postFx());
+    // the channel keeps what it broadcast from the field, so it can run the detonation again
+    if (NW && desk.mode === 'FIELD') NW.replay.capture(renderer.domElement, state.elapsed, rawDt);
+    const rcv = $('replay-cv');
+    if (rcv) { const on = !!(NW && desk.replayPlaying); if (on) NW.replay.draw(rcv); document.body.classList.toggle('replaying', on); }
+}
 let _cctvAcc = 0;
 function loop() {
     requestAnimationFrame(loop);
     const rawDt = timer.update().getDelta();
     if (state.paused) return;
     // the director's slow motion at a detonation
-    const slow = W.rig.mode === 'CINE' ? W.rig.director.fx.slow : 1;
+    const slow = W.rig.mode === 'CINE' || W.rig.mode === 'NEWS' ? activeView().fx.slow : 1;
     simulate(Math.min(rawDt, 1 / 20) * slow);
     // a security camera records at a low frame rate: hold frames in between
-    if (W.rig.mode === 'CINE' && W.rig.director.style === 'cctv') {
+    if ((W.rig.mode === 'CINE' || W.rig.mode === 'NEWS') && activeView().style === 'cctv') {
         _cctvAcc += rawDt;
         if (_cctvAcc < 1 / 12) { W.adapt.update(rawDt * 1000); return; }
         _cctvAcc = 0;
     }
-    W.post.render(Math.min(rawDt, 1 / 20), state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness, postFx());
+    renderFrame(Math.min(rawDt, 1 / 20), rawDt);
     W.adapt.update(rawDt * 1000);
 }
 
@@ -1124,9 +1142,10 @@ function simulate(dt) {
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
         tels: W.battery.tels, war: state.war, interceptors: state.war && state.war.defense ? state.war.defense.rounds : null,
         targetName: state.targetName, structures: W.targets.structures, civ: W.civ, civJ: SKEL,
+        news: W.rig.mode === 'NEWS' && !W.news ? (W.news = new Newsroom(scene, W.civ)) : W.news,
     });
-    W.dashcar.update(W.rig.director, camera, W.rig.mode === 'CINE');
-    if (W.rig.mode === 'CINE') cineFrame();
+    W.dashcar.update(activeView(), camera, W.rig.mode === 'CINE' || W.rig.mode === 'NEWS');
+    if (W.rig.mode === 'CINE' || W.rig.mode === 'NEWS') cineFrame();
     updateListener(camera);
 
     env.sunDir.copy(W.sky.sunDir);
@@ -1165,7 +1184,7 @@ window.__balistik = {
     get W() { return W; }, state, fire, pickTarget, setTime, startMission, startFree, startWar, manualIntercept, openList, MISSIONS,
     audio: { getSPL, setAudioLayout, audioLayouts, getAudioLayout, maxOutputChannels },
     // advance the simulation deterministically (used for automated visual checks)
-    step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); W.post.render(dt, state.elapsed, 0, W.sky.nightness, postFx()); },
+    step(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt; i++) simulate(dt); renderFrame(dt, dt); },
     sim(seconds, dt = 1 / 30) { for (let i = 0; i < seconds / dt - 1e-9; i++) simulate(dt); },
-    render() { W.post.render(1 / 60, state.elapsed, 0, W.sky.nightness, postFx()); },
+    render() { renderFrame(1 / 60, 1 / 60); },
 };

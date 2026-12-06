@@ -236,6 +236,17 @@ Kamera **SINEMATIK** (`7`) adalah sutradara otomatis. Kamu bermain seperti biasa
 - **Momen sunyi**: menjelang jatuh, gambar menjadi hitam-putih, suara dunia meredup, hitungan mundur muncul, dan detak jantung terdengar. Saat ledakan ada gerak lambat sebentar, lalu dentuman dan *braam* tiba bersama suara ledakan.
 - **Musik**: dengung rendah yang tegangannya mengikuti cerita, *riser* menjelang jatuh, desir halus saat kamera meluncur.
 
+### Siaran berita langsung (kamera BERITA, tombol 8)
+
+Stasiun fiktif **KBN Berita Nusantara** menyiarkan terus-menerus sampai kamu meluncurkan sesuatu (`src/ui/newsroom.js`, `src/ui/newsdesk.js`).
+
+- **Studio dan narasumber**: meja pembawa berita dengan video wall yang menampilkan gambar langsung medan perang, kursi tamu untuk **Prof. Haryo Wibisono** (pengamat militer), ruang konferensi pers **Kementerian Pertahanan** dengan juru bicara di mimbar, sambungan video dengan 8 narasumber bergantian (pakar hukum internasional, data kebencanaan, direktur rumah sakit, ekonom, meteorolog, mantan dubes, analis pertahanan, koordinator bantuan), dan reporter di lapangan dengan mikrofon dan ledakan di belakangnya. Semua nama dan lembaga fiktif.
+- **Skenario**: 6 cerita saat tenang (perbatasan, diplomasi, siaga warga, ekonomi, pertahanan, cuaca) dan 6 cerita pasca serangan (korban, respons pemerintah, hukum internasional, asap dan ekonomi, analisis, kemanusiaan). Tiap cerita menyusun adegan dari pembawa berita, wawancara, mimbar pers, sambungan video, dan reporter; naskahnya diambil acak dari kumpulan kalimat dan terisi angka langsung (korban, pengungsi, jumlah ledakan). Cerita yang sama tidak diulang berturut-turut.
+- **Kamera**: tiap adegan punya 2-5 posisi kamera (lebar, medium, close-up, dua orang, crane, sisi mimbar), berganti setiap 4-7 detik dengan potongan bersih.
+- **Interupsi**: begitu ada rudal meluncur (milikmu atau musuh), siaran dipotong BERITA TERKINI, pembawa berita mengumumkannya, lalu siaran beralih ke gambar lapangan yang difilmkan sutradara otomatis (tele, CCTV, dashcam, HP warga, kamera di rudal).
+- **Tayang ulang**: setelah ledakan, siaran memutar ulang detik-detik ledakan dalam gerak lambat 0.5× dari gambar yang tadi benar-benar disiarkan, lalu kembali ke studio untuk membahas dampaknya.
+- **Suara**: kalimat dibacakan memakai suara bahasa Indonesia bawaan browser kalau ada (tombol **B** untuk mematikan), dan selalu tampil sebagai subtitle.
+
 ### Warga sipil
 
 Desa (dan kota sendiri di Mode Perang) dihuni warga (`src/game/civilians.js`), maksimal 120 orang, digambar dengan *instancing*. Warga berjalan-jalan dan mengobrol. Saat terdengar hulu ledak datang atau ada ledakan, mereka panik dan berlari menjauh; sebagian berlindung, sebagian berhenti untuk merekam. Gelombang ledakan menghempaskan mereka sebagai ragdoll lewat medan aliran udara yang sama dengan pemain. Yang terluka parah tidak bangun lagi, dan warga lain datang menolong. Jumlah korban dan pengungsi tampil di teks berjalan berita.

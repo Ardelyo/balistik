@@ -52,8 +52,14 @@ function buildFace() {
     const nose = add(new THREE.ConeGeometry(0.014, 0.04, 10), skin, 0, -0.005, -0.104); nose.rotation.x = -Math.PI / 2 - 0.3;
     const mouth = add(new THREE.BoxGeometry(0.034, 0.006, 0.01), dark, 0, -0.045, -0.094);
     add(new THREE.BoxGeometry(0.036, 0.007, 0.012), lip, 0, -0.038, -0.095);
+    // glasses (experts) and a hand microphone (reporters) are parts of the face rig
+    const frame = new THREE.MeshStandardMaterial({ color: 0x1b1b1d, roughness: 0.4, metalness: 0.5 });
+    const glasses = new THREE.Group();
+    for (const s of [-1, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0025, 6, 18), frame); r.position.set(s * 0.036, 0.018, -0.104); glasses.add(r); }
+    const br = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.003, 0.003), frame); br.position.set(0, 0.02, -0.105); glasses.add(br);
+    g.add(glasses);
     g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
-    g.userData = { skin, hair, mouth, cap, back };
+    g.userData = { skin, hair, mouth, cap, back, glasses };
     g.visible = false;
     return g;
 }
@@ -74,8 +80,15 @@ export class Civilians {
             hair: im(new THREE.SphereGeometry(0.112, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), MAX),
             shoe: im(new THREE.BoxGeometry(0.1, 0.08, 0.25), MAX * 2, 0.6),
         };
-        this.face = buildFace(); scene.add(this.face);
+        this.facePool = [];
         this.featured = null;
+        // a microphone for reporters, drawn at the right hand
+        const micM = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.5, metalness: 0.3 });
+        this.mic = new THREE.Group();
+        const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.012, 0.2, 10), micM); stick.position.y = 0.06;
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), new THREE.MeshStandardMaterial({ color: 0x2a2b2e, roughness: 0.9 })); ball.position.y = 0.17;
+        const flag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.6 })); flag.position.y = 0.12;
+        this.mic.add(stick, ball, flag); this.mic.visible = false; this.mic.traverse(o => { o.frustumCulled = false; }); scene.add(this.mic);
         this.stats = { dead: 0, hurt: 0, fled: 0 };
     }
 
@@ -94,7 +107,8 @@ export class Civilians {
         }
     }
     clear() {
-        this.list.length = 0; this.blasts.length = 0; this.featured = null; this.face.visible = false;
+        for (const c of this.list) if (c.faceG) this._dropFace(c);
+        this.list.length = 0; this.blasts.length = 0; this.featured = null;
         this.stats = { dead: 0, hurt: 0, fled: 0 };
         for (const k in this.I) this.I[k].count = 0;
     }
@@ -123,7 +137,7 @@ export class Civilians {
     onBlast(p, power = 1) {
         this.blasts.push({ p: p.clone(), t: this.t, power });
         for (const c of this.list) {
-            if (c.state === 'RAGDOLL' || c.state === 'DEAD' || c.state === 'DOWN') continue;
+            if (c.studio || c.state === 'RAGDOLL' || c.state === 'DEAD' || c.state === 'DOWN') continue;
             const d = c.pos.distanceTo(p);
             if (d < 1400 * Math.sqrt(power)) this._panic(c, p, d);
         }
@@ -131,7 +145,7 @@ export class Civilians {
     // a warhead heard coming in toward p
     warn(p, radius = 700) {
         for (const c of this.list) {
-            if (c.state !== 'IDLE' && c.state !== 'WALK' && c.state !== 'CHAT') continue;
+            if (c.studio || (c.state !== 'IDLE' && c.state !== 'WALK' && c.state !== 'CHAT')) continue;
             if (c.pos.distanceTo(p) < radius) this._panic(c, p, c.pos.distanceTo(p));
         }
     }
@@ -149,19 +163,44 @@ export class Civilians {
         if (!c.fled) { c.fled = true; this.stats.fled++; }
     }
 
+    // ---------------------------------------------------------------- faces
+    giveFace(c) {
+        if (c.faceG) return c.faceG;
+        const g = this.facePool.pop() || (() => { const f = buildFace(); this.scene.add(f); return f; })();
+        const U = g.userData;
+        U.skin.color.setHex(c.col.skin); U.hair.color.setHex(c.col.hair);
+        U.glasses.visible = !!c.glasses;
+        g.visible = true; c.faceG = g;
+        return g;
+    }
+    _dropFace(c) { if (!c.faceG) return; c.faceG.visible = false; this.facePool.push(c.faceG); c.faceG = null; }
     // ---------------------------------------------------------------- featured person
     feature(c, script) {
-        if (this.featured && this.featured !== c) this.featured.script = null;
+        if (this.featured && this.featured !== c) this.unfeature();
         this.featured = c; c.script = script; script.t = 0;
-        const U = this.face.userData;
-        U.skin.color.setHex(c.col.skin); U.hair.color.setHex(c.col.hair);
-        U.back.visible = !c.hijab || true;
+        this.giveFace(c);
     }
-    unfeature() { if (this.featured) this.featured.script = null; this.featured = null; this.face.visible = false; }
+    unfeature() {
+        const c = this.featured; if (!c) return;
+        if (!c.studio) { c.script = null; this._dropFace(c); }
+        this.featured = null;
+    }
+    // studio / press-room people: fixed in place, always scripted, never part of the crowd
+    addStaff(o) {
+        const c = this._add({ civilian: true, structures: [], x: o.x, z: o.z, name: o.place || '' }, o.x, o.z);
+        Object.assign(c, { studio: true, fixY: o.y, yaw: o.yaw, name: o.name, age: o.age ?? c.age, glasses: !!o.glasses, mic: !!o.mic, fem: o.fem ?? c.fem, tall: o.tall ?? 1, c: o.sit ? 0.42 : 0 });
+        if (o.col) Object.assign(c.col, o.col);
+        if (o.fem != null) c.hijab = o.fem && o.hijab;
+        c.pos.set(o.x, o.y, o.z);
+        c.script = { kind: o.kind || 'interview', talk: false, face: o.face || null, sit: !!o.sit };
+        this.giveFace(c);
+        this._pose(c);
+        return c;
+    }
     // people near a point, filtered
     near(p, rMin, rMax, ok) {
         const out = [];
-        for (const c of this.list) { const d = c.pos.distanceTo(p); if (d >= rMin && d <= rMax && (!ok || ok(c, d))) out.push(c); }
+        for (const c of this.list) { if (c.studio) continue; const d = c.pos.distanceTo(p); if (d >= rMin && d <= rMax && (!ok || ok(c, d))) out.push(c); }
         return out;
     }
     get aliveCount() { return this.list.filter(c => c.state !== 'DEAD').length; }
@@ -173,6 +212,7 @@ export class Civilians {
         for (const c of this.list) {
             if (c.frozen) continue;
             // blast exposure (only near a fresh detonation): peak shock air speed at the pelvis
+            if (c.studio) { this._alive(c, dt, t); continue; }
             if (this.blasts.length && c.state !== 'RAGDOLL' && c.state !== 'DEAD' && c.state !== 'DOWN') {
                 let near = false;
                 for (const b of this.blasts) if (b.p.distanceTo(c.pos) < 700 * Math.sqrt(b.power)) { near = true; break; }
@@ -258,8 +298,8 @@ export class Civilians {
         if (yawTo != null) { let d = yawTo - c.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); c.yaw += d * (1 - Math.exp(-dt * 7)); }
         c.c = lerp(c.c, crouch, 1 - Math.exp(-dt * 6));
         c.pos.x += -Math.sin(c.yaw) * c.speed * dt; c.pos.z += -Math.cos(c.yaw) * c.speed * dt;
-        this._walls(c);
-        c.pos.y = gnd(c.pos.x, c.pos.z);
+        if (!c.studio) { this._walls(c); c.pos.y = gnd(c.pos.x, c.pos.z); }
+        else { c.pos.y = c.fixY; c.speed = 0; c.c = c.script && c.script.sit ? 0.42 : 0; }
         c.phase += c.speed * (c.speed > 3 ? 1.55 : 1.9) * dt;
         this._pose(c);
         // arms: a phone held up (filming / vlogging), hands talking (interview), panicking arms
@@ -274,6 +314,26 @@ export class Civilians {
             _c.copy(Jt[J.HEAD]).addScaledVector(fwd, 0.55).addScaledVector(rgt, 0.12); _c.y += 0.04 + Math.sin(t * 1.7) * 0.015;
             this._arm(c, true, _c);
             if (S.talk) { _d.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.3).addScaledVector(rgt, -0.25); _d.y += 0.05 + Math.sin(t * 4.1) * 0.06; this._arm(c, false, _d); }
+        } else if (S && !S.broken && S.kind === 'reporter') {
+            _c.copy(Jt[J.HEAD]).addScaledVector(fwd, 0.2).addScaledVector(rgt, 0.04); _c.y -= 0.2;
+            this._arm(c, true, _c);
+            const g = Math.sin(t * 2.1) * 0.5 + Math.sin(t * 3.3) * 0.5;
+            _d.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.25 + 0.05 * g).addScaledVector(rgt, -0.2); _d.y -= 0.05 - 0.05 * Math.max(0, g);
+            this._arm(c, false, _d);
+        } else if (S && !S.broken && S.kind === 'podium') {
+            // hands resting on the lectern, one hand gesturing now and then
+            const g = Math.max(0, Math.sin(t * 0.9)) * Math.sin(t * 3.1);
+            _c.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.38).addScaledVector(rgt, 0.18); _c.y -= 0.22 - 0.12 * Math.max(0, g);
+            this._arm(c, true, _c);
+            _d.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.38).addScaledVector(rgt, -0.18); _d.y -= 0.24;
+            this._arm(c, false, _d);
+        } else if (S && !S.broken && S.kind === 'desk') {
+            // anchor at the desk: hands on the desk, small gestures, papers
+            const g = Math.sin(t * 1.7) * Math.sin(t * 0.6);
+            _c.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.42).addScaledVector(rgt, 0.2); _c.y -= 0.28 - 0.06 * Math.max(0, g);
+            this._arm(c, true, _c);
+            _d.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.42).addScaledVector(rgt, -0.2); _d.y -= 0.3;
+            this._arm(c, false, _d);
         } else if (S && !S.broken && S.kind === 'interview') {
             const g = Math.sin(t * 2.3) * 0.5 + Math.sin(t * 3.7) * 0.5;
             _c.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.3 + 0.05 * g).addScaledVector(rgt, 0.18); _c.y += 0.02 + 0.07 * Math.max(0, g);
@@ -373,7 +433,7 @@ export class Civilians {
     _callHelp(v) {
         let best = null, bd = 60;
         for (const c of this.list) {
-            if (c === v || c.script || c.state === 'RAGDOLL' || c.state === 'DEAD' || c.state === 'DOWN' || c.state === 'GETUP' || c.state === 'HELP') continue;
+            if (c === v || c.script || c.studio || c.state === 'RAGDOLL' || c.state === 'DEAD' || c.state === 'DOWN' || c.state === 'GETUP' || c.state === 'HELP') continue;
             const d = c.pos.distanceTo(v.joints[J.CHEST]);
             if (d < bd && Math.random() < 0.7) { bd = d; best = c; }
         }
@@ -407,8 +467,16 @@ export class Civilians {
             put(I.pelvis, nt, _m2.copy(_m).setPosition(Jt[J.PELVIS]), col.pants);
             _a.subVectors(Jt[J.RSH], Jt[J.LSH]); _b.subVectors(Jt[J.HEAD], Jt[J.NECK]); basis(_a, _b, _m);
             _m2.copy(_m).setPosition(Jt[J.HEAD]);
-            const featured = c === this.featured;
-            if (featured) { this.face.matrixAutoUpdate = false; this.face.matrix.copy(_m2).multiply(_FACE_OFS); this.face.matrixWorldNeedsUpdate = true; this.face.visible = true; }
+            const featured = !!c.faceG;
+            if (featured) {
+                const F = c.faceG; F.matrixAutoUpdate = false; F.matrix.copy(_m2).multiply(_FACE_OFS); F.matrixWorldNeedsUpdate = true;
+                const S = c.script, talk = S && S.talk && !S.broken ? Math.max(0, Math.sin(this.t * 13 + c.id) * Math.sin(this.t * 3.1 + c.id)) : 0;
+                F.userData.mouth.scale.y = 1 + talk * 4;
+            }
+            if (c.mic) {
+                const h = Jt[J.RHA]; _a.subVectors(Jt[J.RHA], Jt[J.REL]).normalize();
+                this.mic.position.copy(h); this.mic.quaternion.setFromUnitVectors(_y, _b.copy(_a).lerp(_y, 0.6).normalize()); this.mic.visible = true;
+            }
             // the featured face replaces the plain head
             put(I.head, nt, featured ? _m2.clone().scale(_s.set(0.001, 0.001, 0.001)) : _m2, col.skin);
             const hm = _m2.clone();
@@ -424,13 +492,7 @@ export class Civilians {
         }
         I.limb.count = nl; I.ball.count = nb; I.torso.count = nt; I.pelvis.count = nt; I.head.count = nt; I.hair.count = nt; I.shoe.count = ns;
         for (const k in I) { I[k].instanceMatrix.needsUpdate = true; if (I[k].instanceColor) I[k].instanceColor.needsUpdate = true; }
-        if (!this.featured) this.face.visible = false;
-        else if (this.featured.script) {
-            // talking: the mouth opens and closes in syllables
-            const S = this.featured.script, U = this.face.userData;
-            const talk = S.talk && !S.broken ? Math.max(0, Math.sin(this.t * 13) * Math.sin(this.t * 3.1 + 1)) : 0;
-            U.mouth.scale.y = 1 + talk * 4;
-        }
+        if (!this.list.some(c => c.mic)) this.mic.visible = false;
     }
 }
 
