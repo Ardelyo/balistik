@@ -34,7 +34,7 @@
             <p id="boot-progress" class="boot-progress"></p>
             <div class="hints desk">
                 <span><b>SERET</b> LIHAT</span><span><b>WASD</b> GERAK</span><span><b>Q/E</b> NAIK/TURUN</span>
-                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>R</b> GANTI RUDAL</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span><span><b>N</b> CUACA</span><span><b>H</b> SEMBUNYIKAN HUD</span>
+                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>R</b> GANTI RUDAL</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span><span><b>N</b> CUACA</span><span><b>H</b> SEMBUNYIKAN HUD</span><span><b>6</b>/<b>P</b> PEMAIN</span>
             </div>
             <div class="hints touch">
                 <span><b>SERET</b> LIHAT</span><span><b>CUBIT</b> ZOOM</span><span><b>JOYSTICK</b> GERAK (KAMERA BEBAS)</span>
@@ -43,7 +43,15 @@
         </div>
     </div>
 
-    <div id="flash"></div>
+    <div id="pl-vig" aria-hidden="true"></div>
+<div id="pl-hud" aria-label="Status pemain">
+    <div id="pl-hp"><span>HP</span><em><i></i></em><b>100</b></div>
+    <div id="pl-st"></div>
+    <div id="pl-btns"><button id="pl-jump" aria-label="Lompat">LOMPAT</button><button id="pl-crouch" aria-label="Jongkok">JONGKOK</button></div>
+    <div id="pl-help"><b>WASD</b> jalan · <b>Shift</b> lari · <b>Spasi</b> lompat · <b>Z</b> jongkok · <b>B</b> pandang badan · <b>X</b> lemas · <b>G</b> pos lain · <b>F</b> tembak</div>
+</div>
+<div id="pl-dead" hidden><b>GUGUR</b><span>tekan <kbd>Enter</kbd> atau ketuk untuk kembali</span></div>
+<div id="flash"></div>
 
     <!-- HUD -->
     <div id="hud" hidden>

@@ -13,6 +13,7 @@ import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/mis
 import { Rain } from './engine/rain.js';
 import { Nukes, nukeHOB, nukeRings } from './game/nuclear.js';
 import { Submunitions } from './game/submunitions.js';
+import { Player } from './game/player.js';
 import { WeaponPanel } from './ui/weaponPanel.js';
 import { Battery, scatterTargets } from './game/launcher.js';
 import { Debris } from './game/debris.js';
@@ -150,7 +151,7 @@ function buildWorld() {
         playCountdownPip(base.x, base.y + 2, base.z, true);
         state.fired++;
         state.track = m;
-        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
+        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && W.rig.mode !== 'PLAYER' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
     };
     const rig = new CameraRig(camera, canvas);
     const post = new Post(renderer, scene, camera, Q);
@@ -169,7 +170,7 @@ function buildWorld() {
         explosions.detonate(p, b.S, { direct: hit, W: b.W, kind: inside ? 'structure' : 'bomblet', quiet: subs.n % 4 !== 1 });
     });
     const nukes = new Nukes({ scene, lights, terrain, targets, explosions, camera, onFlash, onShockArrive });
-    W = { subs, nukes, rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
+    W = { subs, nukes, player: new Player(scene, { targets }), rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers };
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
     $('qLbl').textContent = Q.name.toUpperCase();
@@ -284,7 +285,14 @@ function toast(msg, warn = false) {
     const t = $('toast'); t.textContent = msg; t.classList.toggle('warn', warn); t.classList.add('show');
     clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
-function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN' })[W.rig.mode]; }
+// posts: 0 = 120 m from the target, 1 = 400 m, 2 = by the battery
+const POSTS = ['120 M DARI SASARAN', '400 M DARI SASARAN', 'DI DEKAT BATERAI'];
+function spawnPlayer(post) {
+    const r = W.player.spawn(post, state.target, W.batteryCenter, W.rig.yaw);
+    W.rig.yaw = r.yaw; W.rig.pitch = 0;
+    toast(`PEMAIN · ${POSTS[post]}`);
+}
+function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN', PLAYER: 'PEMAIN' })[W.rig.mode]; }
 
 function pickTarget(x, z) {
     playUIClick(1800);
@@ -407,11 +415,19 @@ function bindUI() {
     $('map-panel').addEventListener('pointerdown', () => setMore(false));
     $('btn-map').addEventListener('click', () => { $('map-panel').classList.toggle('open'); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
     $('tgt-info').addEventListener('click', () => { if (isTouch) { $('map-panel').classList.add('open'); requestAnimationFrame(() => W.map.resize()); } });
+    // touch buttons for the soldier
+    const hold = (id, code) => {
+        const b = $(id), up = () => { W.rig.keys[code] = false; };
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); W.rig.keys[code] = true; });
+        b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
+    };
+    hold('pl-jump', 'Space'); hold('pl-crouch', 'KeyZ');
+    $('pl-dead').addEventListener('click', () => { if (!W.player.alive) spawnPlayer(W.player.postIdx); });
     window.addEventListener('keydown', (e) => {
         if (e.repeat) return;
         if (e.code === 'Escape') { if (!$('mission-ui').hidden && state.inGame) closeMenu(); else if (state.inGame) openList(); return; }
         if (!$('mission-ui').hidden) return;
-        if (e.code === 'KeyF' || e.code === 'Space') fire();
+        if (e.code === 'KeyF' || (e.code === 'Space' && W.rig.mode !== 'PLAYER')) fire();
         if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
         if (e.code === 'KeyH') { document.body.classList.toggle('hud-off'); toast(document.body.classList.contains('hud-off') ? 'HUD DISEMBUNYIKAN · H' : 'HUD TAMPIL'); }
@@ -422,6 +438,13 @@ function bindUI() {
         if (e.code === 'Digit2') { W.rig.setMode('FOLLOW'); syncCamLabel(); }
         if (e.code === 'Digit3') { W.rig.setMode('TEL'); syncCamLabel(); }
         if (e.code === 'Digit4') { W.rig.setMode('TARGET'); syncCamLabel(); }
+        if (e.code === 'Digit6' || e.code === 'KeyP') { W.rig.setMode('PLAYER'); syncCamLabel(); }
+        if (W.rig.mode === 'PLAYER') {
+            if (e.code === 'KeyB') { W.player.thirdPerson = !W.player.thirdPerson; toast(W.player.thirdPerson ? 'KAMERA · ORANG KETIGA' : 'KAMERA · ORANG PERTAMA'); }
+            if (e.code === 'KeyX') { W.player.knock(new THREE.Vector3(Math.sin(W.rig.yaw) * 3, 2, Math.cos(W.rig.yaw) * 3)); }
+            if (e.code === 'KeyG') { spawnPlayer((W.player.postIdx + 1) % 3); }
+            if (e.code === 'Enter' && !W.player.alive) spawnPlayer(W.player.postIdx);
+        }
         if (e.code === 'Digit5' || e.code === 'KeyV') { W.rig.setMode(W.rig.mode === 'FPV' && e.code === 'KeyV' ? 'FOLLOW' : 'FPV'); syncCamLabel(); }
     });
     setTime(0);
@@ -769,7 +792,13 @@ function simulate(dt) {
 
     const padTel = W.battery.tels.find(x => x.missile);
     for (const m of W.missiles.list) m.camRide = W.rig.fpv.active && W.rig.fpv.missile === m && W.rig.fpv.kind === 'BODY';
+    // the soldier lives in the world whichever camera is active, and is thrown around by any blast
+    const inPl = W.rig.mode === 'PLAYER';
+    if (inPl && !W.player.spawned) spawnPlayer(0);
+    W.player.update(dt, t, { keys: inPl ? W.rig.keys : null, move: inPl ? W.rig.move : null, yaw: inPl ? W.rig.yaw : W.player.yaw, pitch: inPl ? W.rig.pitch : 0, fp: inPl && !W.player.thirdPerson });
+    document.body.classList.toggle('pl-on', inPl);
     W.rig.update(dt, t, {
+        player: W.player,
         batteryCenter: W.batteryCenter, target: state.target, lastImpact: state.lastImpact,
         trackMissile: state.track && state.track.alive ? state.track : null,
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,

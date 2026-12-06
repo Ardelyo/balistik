@@ -129,6 +129,13 @@ Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, P
 - Desain orisinal 8x8 dengan kabin terbelah, ruang mesin, spatbor, loker samping, dan kamuflase triplanar.
 - Urutan peluncuran lengkap: dongkrak turun, erector hidrolik 3 tahap menegakkan rudal, meja peluncur, penyalaan, erector turun, lalu isi ulang.
 
+### Mode PEMAIN (kamera orang pertama dengan karakter penuh)
+Tekan `6` atau `P` (atau putar chip **KAM**). Kamu menjadi prajurit yang berjalan di medan, dengan badan penuh yang terlihat saat menunduk, dan bisa melihat tubuhmu sendiri dari orang ketiga (`B`). Pos awal: 120 m dari sasaran, 400 m, atau di dekat baterai (`G` untuk ganti).
+- **Gerak**: `WASD`, `Shift` lari, `Spasi` lompat, `Z` jongkok. Di layar sentuh: joystick kiri, tombol LOMPAT dan JONGKOK. Gerak kaki memakai siklus jalan dengan IK dua tulang, kaki menapak di kontur medan, dan tubuh bertabrakan dengan bangunan.
+- **Ragdoll**: tubuh punya 16 sendi dengan fisika Verlet (batas jarak, tabrakan tanah dan bangunan, gesekan Coulomb). Hambatan udara dihitung terhadap kecepatan udara lokal, yang sudah memuat semua gelombang kejut dari `blast.js`, jadi setiap ledakan melempar tubuh sesuai impulsnya. Ledakan 450 kg pada 20 m hanya menggeser sekitar 1–2 m (pulsanya hanya ±15 ms), sedangkan nuklir 2 kt pada 400 m menjatuhkan dan menggeser sekitar 5 m.
+- **Cedera**: kecepatan udara puncak tiap pulsa, benturan ke tanah atau dinding, dan jatuh. Tumbang di atas ±14 m/s, bangun sendiri bila selamat, gugur bila HP habis (`Enter` atau ketuk untuk kembali). Kamera orang pertama menempel di kepala sehingga ikut berputar saat tumbang.
+- **Suara**: langkah kaki di pasir, benturan badan, dan dengung telinga dengan peredaman suara dunia setelah ledakan dekat.
+
 ### Antarmuka dan mobile
 - HUD bertema kaca amber: status baterai, telemetri (ketinggian, Mach, jarak, waktu terbang, indikator pemanasan re-entry), dan peta taktis dengan relief, cincin jarak, sapuan radar, dan jejak rudal.
 - **Ringkas**: panel status atas-kiri terlipat jadi dua baris (ketuk judulnya untuk membuka), peta bisa dilipat ke header-nya, dan semuanya memudar saat rudal terbang dengan kamera sinematik. Tombol `H` menyembunyikan seluruh HUD. Pilihan tersimpan di browser.
@@ -150,6 +157,7 @@ Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, P
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
 | Cuaca | `N` | Chip **CUACA** |
 | Tipe rudal | `R` | Panel **PERSENJATAAN** |
+| Mode pemain | `6` / `P` (di dalamnya: `B` pandang badan, `X` lemas, `G` ganti pos, `Z` jongkok, `Enter` bangkit) | Chip **KAM** |
 | Peta | `M` | Tombol peta |
 | Sembunyikan / tampilkan HUD | `H` | (belum ada) |
 | Output audio (binaural, stereo, 5.1, 7.1) | Chip **AUDIO** | Chip **AUDIO** |

@@ -43,7 +43,7 @@ const ABSORB_DB_PER_M = 0.0022;            // broadband air absorption
 const FULL_SCALE_DB = 132;                 // SPL that maps to digital unity gain
 const HEARING_DB = 28;                     // below this an object is inaudible (culled)
 // source levels, dB SPL at 1 m
-export const LEVELS = { jet: 150, explosion: 194, motor: 180, incoming: 158, whistle: 160, sonicBoom: 168, separation: 150, pip: 104, hydraulic: 100, debris: 150 };
+export const LEVELS = { step: 78, body: 104, jet: 150, explosion: 194, motor: 180, incoming: 158, whistle: 160, sonicBoom: 168, separation: 150, pip: 104, hydraulic: 100, debris: 150 };
 
 export function splAt(level, worldDist) {
     const da = Math.max(1, worldDist * ACOUSTIC_SCALE);
@@ -584,6 +584,62 @@ export function playSeparation(x, y, z) {
         f.type = 'bandpass'; f.frequency.value = 1600; f.Q.value = 0.7;
         env(g, t0 + dt, 0.002, 0.7, 0.25, 0.001);
         n.connect(f); f.connect(g); g.connect(o.input); n.start(t0 + dt, Math.random()); n.stop(t0 + dt + 0.3);
+    }
+}
+
+// ---- the player's body ---------------------------------------------------------------------
+// Footstep on dry sand/dirt: a soft low-passed scuff plus a short thump; louder and sharper when running.
+export function playFootstep(x, y, z, k = 0.5, run = 0) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.step + 8 * k, life: 0.4, rev: 0.15 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const n = noise('pink', false), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'bandpass'; f.frequency.value = 700 + 900 * k + Math.random() * 300 + run * 300; f.Q.value = 0.6;
+    env(g, t0, 0.004, 0.55 * k + 0.15, 0.13, 0.001);
+    n.connect(f); f.connect(g); g.connect(o.input); n.start(t0, Math.random()); n.stop(t0 + 0.22);
+    const th = ctx.createOscillator(), tg = ctx.createGain(); th.type = 'sine';
+    th.frequency.setValueAtTime(110 + Math.random() * 20, t0); th.frequency.exponentialRampToValueAtTime(48, t0 + 0.09);
+    env(tg, t0, 0.003, 0.4 * k, 0.1, 0.001);
+    th.connect(tg); tg.connect(o.input); th.start(t0); th.stop(t0 + 0.15);
+}
+
+// A body hitting the ground or a wall: dull low thump with a scrape of cloth and gear.
+export function playBodyImpact(x, y, z, k = 0.5, self = false) {
+    if (!ctx) return;
+    const o = obj(x, y, z, { level: LEVELS.body + 14 * k, life: 0.9, rev: 0.3 });
+    if (!o) return;
+    const t0 = ctx.currentTime;
+    const th = ctx.createOscillator(), tg = ctx.createGain(); th.type = 'sine';
+    th.frequency.setValueAtTime(85, t0); th.frequency.exponentialRampToValueAtTime(32, t0 + 0.22);
+    env(tg, t0, 0.004, 0.9 * k + 0.1, 0.3, 0.001);
+    th.connect(tg); tg.connect(o.input); th.start(t0); th.stop(t0 + 0.4);
+    const n = noise('brown', false), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'lowpass'; f.frequency.value = 500 + 1800 * k;
+    env(g, t0, 0.003, 0.7 * k, 0.2, 0.001);
+    n.connect(f); f.connect(g); g.connect(o.input); n.start(t0, Math.random()); n.stop(t0 + 0.4);
+    if (k > 0.45) {          // gear rattle
+        const r = noise('white', false), rf = ctx.createBiquadFilter(), rg = ctx.createGain();
+        rf.type = 'highpass'; rf.frequency.value = 2500;
+        env(rg, t0 + 0.03, 0.005, 0.25 * k, 0.18, 0.001);
+        r.connect(rf); rf.connect(rg); rg.connect(o.input); r.start(t0 + 0.03, Math.random()); r.stop(t0 + 0.4);
+    }
+}
+
+// Ear ringing after a close blast: the world is ducked and a high tone rings out, decaying over seconds.
+export function playEarRing(k = 0.5) {
+    if (!ctx) return;
+    const t0 = ctx.currentTime, dur = 3 + 7 * k;
+    for (const [fr, a] of [[4100, 0.05], [6300, 0.025]]) {
+        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = fr * (0.98 + Math.random() * 0.04);
+        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(a * (0.4 + k), t0 + 0.08);
+        g.gain.exponentialRampToValueAtTime(0.0004, t0 + dur);
+        o.connect(g); g.connect(bedIn); o.start(t0); o.stop(t0 + dur + 0.1);
+    }
+    if (master && !muted) {
+        master.gain.cancelScheduledValues(t0);
+        master.gain.setTargetAtTime(0.9 * (1 - 0.75 * k), t0, 0.03);
+        master.gain.setTargetAtTime(0.9, t0 + 0.6 + 2.5 * k, 0.9);
     }
 }
 

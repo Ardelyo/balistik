@@ -427,3 +427,25 @@ body.cine #hud-tl, body.cine #map-panel { opacity: .32; transition: opacity .6s;
 body.cine #hud-tl:hover, body.cine #map-panel:hover, body.cine #map-panel:focus-within { opacity: 1; }
 #hud-tl, #map-panel { transition: opacity .4s; }
 body.hud-off #hud-tl, body.hud-off #map-panel, body.hud-off #hud-tr, body.hud-off #telemetry { display: none !important; }
+
+/* ---- soldier (PLAYER camera) ---- */
+#pl-vig { position: fixed; inset: 0; pointer-events: none; z-index: 19; opacity: 0; transition: opacity .25s; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(130,0,0,.75) 100%); }
+#pl-hud { position: fixed; left: calc(12px + var(--sal)); bottom: calc(14px + var(--sab)); z-index: 21; display: none; pointer-events: none; font-size: 11px; color: var(--amber); }
+body.pl-on #pl-hud { display: block; }
+#pl-hp { display: flex; align-items: center; gap: 8px; background: rgba(12,14,12,.55); border: 1px solid rgba(255,176,60,.35); padding: 5px 9px; width: 190px; backdrop-filter: blur(4px); }
+#pl-hp span { letter-spacing: .12em; opacity: .8; }
+#pl-hp em { flex: 1; height: 7px; background: rgba(255,255,255,.12); display: block; }
+#pl-hp i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #d9531e, #ffb03c); transition: width .15s; }
+#pl-hp b { min-width: 24px; text-align: right; }
+#pl-st { margin-top: 4px; letter-spacing: .14em; color: #ff8a5c; min-height: 14px; }
+#pl-help { margin-top: 4px; opacity: .6; max-width: 360px; line-height: 1.5; }
+#pl-help b { color: #ffd08a; font-weight: 600; }
+#pl-btns { display: none; gap: 8px; margin-top: 8px; pointer-events: auto; }
+#pl-btns button { min-width: 74px; min-height: 44px; background: rgba(12,14,12,.6); color: var(--amber); border: 1px solid rgba(255,176,60,.45); font: inherit; letter-spacing: .1em; touch-action: none; }
+@media (pointer: coarse) { #pl-btns { display: flex; } #pl-help { display: none; } }
+#pl-dead { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: radial-gradient(ellipse at center, rgba(0,0,0,.25), rgba(0,0,0,.8)); color: #ffd7c4; letter-spacing: .3em; }
+#pl-dead[hidden] { display: none; }
+#pl-dead b { font-size: clamp(26px, 6vw, 56px); font-weight: 700; color: #ff6a3c; }
+#pl-dead span { font-size: 12px; letter-spacing: .16em; opacity: .8; }
+body:not(.pl-on) #pl-dead { display: none; }
+body.hud-off #pl-hud { display: none !important; }
