@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gnd, smoothstep, clamp, rand } from './config.js';
 import { buildModel } from './arsenal.js';
-import { DEFAULT_TYPE } from './missileTypes.js';
+import { DEFAULT_TYPE, missileType } from './missileTypes.js';
+import { CanisterLauncher, RocketLauncher } from './racks.js';
 import { TEX } from '../engine/assets.js';
 
 // ---------------------------------------------------------------------------
@@ -12,7 +13,7 @@ import { TEX } from '../engine/assets.js';
 // erector, hydraulics, jacks and launch table are animated.
 // ---------------------------------------------------------------------------
 
-function camoTexture() {
+export function camoTexture() {
     const c = document.createElement('canvas'); c.width = c.height = 512;
     const g = c.getContext('2d');
     g.fillStyle = '#8a7a58'; g.fillRect(0, 0, 512, 512);
@@ -54,7 +55,7 @@ function treadTexture() {
 }
 
 let MATS = null;
-function materials() {
+export function materials() {
     if (MATS) return MATS;
     const camo = new THREE.MeshStandardMaterial({ map: camoTexture(), roughness: 0.78, metalness: 0.12, normalMap: TEX.groundNor, normalScale: new THREE.Vector2(0.08, 0.08) });
     // triplanar camo + dust gradient in object space (consistent across all boxes)
@@ -88,7 +89,7 @@ function materials() {
     return MATS;
 }
 
-class PartList {
+export class PartList {
     constructor() { this.parts = {}; }
     add(mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
         const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
@@ -111,7 +112,7 @@ class PartList {
     }
 }
 
-function wheelGeos() {
+export function wheelGeos() {
     const prof = [];
     const R = 0.78, W = 0.56, r = 0.5;
     prof.push(new THREE.Vector2(r, -W / 2));
@@ -300,7 +301,7 @@ export class TEL {
         this.onLaunch = null; // (tel, model, target) => Missile
         this.cooldown = 0;
         this.name = opts.name || 'TEL';
-        this.lastType = opts.type || DEFAULT_TYPE;
+        this.lastType = opts.type && missileType(opts.type).launcher === 'TEL' ? opts.type : DEFAULT_TYPE;
         this.loadMissile();
         this._applyPose();
     }
@@ -422,14 +423,21 @@ export class Battery {
             new TEL(scene, 0, 40, yaw, { ...opts, name: 'TEL-1' }),
             new TEL(scene, -32, 58, yaw + 0.12, { ...opts, name: 'TEL-2' }),
             new TEL(scene, 30, 62, yaw - 0.1, { ...opts, name: 'TEL-3' }),
+            // the tube launchers face the target area (north, −Z): the canisters fire over the cab
+            new CanisterLauncher(scene, -66, 30, Math.PI / 2 + 0.12, { ...opts, name: 'KJ-1' }),
+            new RocketLauncher(scene, 64, 34, Math.PI / 2 - 0.1, { ...opts, name: 'RA-1' }),
         ];
+        for (const t of this.tels) t.family = t.kind || 'TEL';
     }
     set onLaunch(fn) { for (const t of this.tels) t.onLaunch = fn; }
+    launchersFor(type) { const fam = missileType(type).launcher; return this.tels.filter(t => t.family === fam); }
     fire(targets, type) {
-        // distribute rounds across the battery, ripple-fire with stagger
+        // distribute rounds across the launchers that carry this type, ripple-fire with stagger
+        const L = this.launchersFor(type);
         targets.forEach((tg, i) => {
-            const tel = this.tels[i % this.tels.length];
-            tel.order(tg, (i < this.tels.length ? i * 1.4 : 0) + rand(0, 0.4), type);
+            const tel = L[i % L.length];
+            const stagger = L.length > 1 && i < L.length ? i * 1.4 : 0;
+            tel.order(tg, stagger + (tel.family === 'TEL' ? rand(0, 0.4) : 0), type);
         });
     }
     update(dt, t, night) { for (const tel of this.tels) tel.update(dt, t, night); }

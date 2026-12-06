@@ -1,4 +1,5 @@
-import { CFG, baseHeight, lerp } from '../game/config.js';
+import { CFG, baseHeight, lerp, windAt, ENV } from '../game/config.js';
+const _w = { x: 0, y: 0, z: 0 };
 import { audibleRange, LEVELS } from '../engine/audio.js';
 
 // Tactical map: hill-shaded relief, compounds, battery, live tracks, impacts.
@@ -91,6 +92,29 @@ export class TacticalMap {
                 if (s.alive) g.fillRect(x - w / 2, y - h / 2, w, h);
                 else { g.strokeStyle = g.fillStyle; g.lineWidth = 1.2 * k; g.beginPath(); g.moveTo(x - 2 * k, y - 2 * k); g.lineTo(x + 2 * k, y + 2 * k); g.moveTo(x + 2 * k, y - 2 * k); g.lineTo(x - 2 * k, y + 2 * k); g.stroke(); }
             }
+        }
+        // wind rose (top right): surface wind solid, wind aloft dashed; arrows point downwind
+        {
+            const cx = S - 22 * k, cy = 22 * k, R = 15 * k;
+            g.strokeStyle = 'rgba(255,176,64,0.35)'; g.lineWidth = 1 * k;
+            g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+            g.fillStyle = 'rgba(255,176,64,0.6)'; g.font = `${5.5 * k}px ui-monospace, monospace`; g.textAlign = 'center';
+            g.fillText('U', cx, cy - R - 2 * k);
+            for (const [hh, dash, col] of [[10, [], '255,220,150'], [700, [2 * k, 2 * k], '140,200,255']]) {
+                windAt(hh, state.time || 0, _w, 0, 0);
+                const sp = Math.hypot(_w.x, _w.z); if (sp < 0.05) continue;
+                const L = Math.min(1, sp / 25) * R * 0.95 + 3 * k, ux = _w.x / sp, uz = _w.z / sp;
+                g.strokeStyle = `rgba(${col},0.9)`; g.setLineDash(dash); g.lineWidth = 1.4 * k;
+                g.beginPath(); g.moveTo(cx - ux * L * 0.5, cy - uz * L * 0.5); g.lineTo(cx + ux * L * 0.5, cy + uz * L * 0.5); g.stroke();
+                g.setLineDash([]);
+                const hx = cx + ux * L * 0.5, hy = cy + uz * L * 0.5;
+                g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx - ux * 4 * k - uz * 2.5 * k, hy - uz * 4 * k + ux * 2.5 * k); g.lineTo(hx - ux * 4 * k + uz * 2.5 * k, hy - uz * 4 * k - ux * 2.5 * k); g.closePath();
+                g.fillStyle = `rgba(${col},0.9)`; g.fill();
+            }
+            windAt(10, state.time || 0, _w, 0, 0);
+            g.fillStyle = 'rgba(255,220,150,0.85)';
+            g.fillText(`${Math.hypot(_w.x, _w.z).toFixed(0)} m/s`, cx, cy + R + 7 * k);
+            g.textAlign = 'left';
         }
         // missile tracks
         const live = new Set();

@@ -1,38 +1,37 @@
-// Missile type specifications. Every number the flight model, the model builder, the launcher
-// and the HUD need lives here, so a new type is one entry (plus a model builder if its shape
-// is new). All designs are generic and original; values are tuned for the compressed world
-// (see CFG.DISPLAY_SCALE), not copied from any real system.
+// Missile type specifications. Every number the flight models, model builders, launchers and the
+// HUD need lives here, so a new variant is one entry. All designs are generic and original;
+// values are calibrated for the compressed world (see CFG.DISPLAY_SCALE), not copied from any
+// real system.
+//
+// launcher: which vehicle fires it  ('TEL' 8x8 erector, 'KJ' canister truck, 'RA' rocket launcher)
+// stats: 1..5 for the selector UI (warhead, accuracy, speed, readiness)
 
 export const MISSILE_TYPES = {
     // Liquid-fuelled SRBM: the original round. Long burn, big warhead, jet-vane steering.
     LIQ: {
-        id: 'LIQ', kind: 'ballistic', model: 'liquid',
-        name: 'KB-07 CAIR', short: 'CAIR',
-        blurb: 'Hulu ledak besar · persiapan lama',
-        // geometry (metres): total length, body radius, RV base height and length
+        id: 'LIQ', kind: 'ballistic', model: 'liquid', launcher: 'TEL',
+        name: 'KB-07 CAIR', short: 'CAIR', role: 'BALISTIK',
+        blurb: 'Rudal balistik berbahan bakar cair. Hulu ledak terbesar, persiapan lama.',
+        stats: { power: 5, acc: 2, speed: 4, prep: 2 },
         len: 11.6, r: 0.44, rvY: 7.81, rvLen: 3.8, boosterLen: 7.6,
         camY: 8.4, noseCam: 4.1,
-        // mass budget (kg) and propulsion
         mass0: 6400, prop: 3400, rvMass: 650, twr: 15.5, vacGain: 1.13, burnMax: 10.5,
-        // aerodynamics: drag constants of the full stack and the RV, normal-force slope,
-        // and the mass the full-stack drag constant was tuned for (≈ burnout mass)
         kFull: 0.00011, kRV: 0.00007, kNormal: 0.00042, mRef: 3000,
-        // guidance: vertical rise time, turn rate (early, late), flight path angle by range
         vertT: 1.6, turnRate: [0.35, 0.7], theta: [74, 68, 62],
         termN: 3.0, termAcc: 22,
         warhead: { W: 450, scale: 1.0 },
-        scatter: 1.0,          // salvo spread multiplier
-        erectDur: 6.0,
+        scatter: 1.0, erectDur: 6.0,
         plume: { inner: [0.24, 0.42, 5.5], outer: [1.35, 0.4, 16], solid: 0, flare: 0xffd9a0 },
         trail: { a: 0.55, size: 1.0, r: 0.86, g: 0.86, b: 0.88 },
         light: [1.0, 0.62, 0.32],
     },
-    // Solid-fuelled SRBM: short violent burn, dense white smoke, gimballed nozzle, quick to
-    // erect, smaller but more accurate warhead (manoeuvring RV with a harder terminal turn).
+    // Solid-fuelled SRBM: short violent burn, dense white smoke, gimballed nozzle, quick to erect,
+    // smaller but more accurate warhead (manoeuvring RV with a harder terminal turn).
     SOL: {
-        id: 'SOL', kind: 'ballistic', model: 'solid',
-        name: 'KB-11 PADAT', short: 'PADAT',
-        blurb: 'Siap cepat · akurat · hulu ledak sedang',
+        id: 'SOL', kind: 'ballistic', model: 'solid', launcher: 'TEL',
+        name: 'KB-11 PADAT', short: 'PADAT', role: 'BALISTIK',
+        blurb: 'Rudal balistik berbahan bakar padat. Siap cepat, RV bermanuver, akurat.',
+        stats: { power: 4, acc: 4, speed: 4, prep: 4 },
         len: 9.6, r: 0.42, rvY: 6.3, rvLen: 3.3, boosterLen: 6.2,
         camY: 7.0, noseCam: 3.6,
         mass0: 5200, prop: 3050, rvMass: 480, twr: 21, vacGain: 1.08, burnMax: 6.6,
@@ -40,37 +39,108 @@ export const MISSILE_TYPES = {
         vertT: 1.1, turnRate: [0.45, 0.85], theta: [72, 66, 60],
         termN: 4.0, termAcc: 34,
         warhead: { W: 360, scale: 0.9 },
-        scatter: 0.5,
-        erectDur: 3.8,
+        scatter: 0.5, erectDur: 3.8,
         plume: { inner: [0.26, 0.5, 6.5], outer: [1.6, 0.45, 19], solid: 1, flare: 0xfff0c8 },
         trail: { a: 0.72, size: 1.3, r: 0.93, g: 0.93, b: 0.94 },
         light: [1.0, 0.82, 0.55],
+        skin: { base: '#8c8a78', fwd: '#6d6c5c', label: 'KB-11  ◆  2-4' },
     },
-    // Subsonic cruise missile: solid rocket booster to get airborne, then a turbojet carries
-    // it at treetop height, following the terrain and swinging wide to come in from the side.
-    // Slow, but very precise; the warhead is the smallest.
+    // Cluster variant of the solid round: the RV is a dispenser that opens a few hundred metres
+    // above the aim point and scatters bomblets over an area (soft targets, vehicle parks).
+    CLU: {
+        id: 'CLU', kind: 'ballistic', model: 'solid', launcher: 'TEL',
+        name: 'KB-11K KLASTER', short: 'KLASTER', role: 'AREA',
+        blurb: 'Kepala dispenser: membuka di udara dan menebar 20 bom kecil ke satu area.',
+        stats: { power: 3, acc: 3, speed: 4, prep: 4 },
+        len: 9.6, r: 0.42, rvY: 6.3, rvLen: 3.3, boosterLen: 6.2,
+        camY: 7.0, noseCam: 3.6,
+        mass0: 5200, prop: 3050, rvMass: 520, twr: 21, vacGain: 1.08, burnMax: 6.6,
+        kFull: 0.0001, kRV: 0.00008, kNormal: 0.00040, mRef: 2200,
+        vertT: 1.1, turnRate: [0.45, 0.85], theta: [72, 66, 60],
+        termN: 3.0, termAcc: 20,
+        warhead: { W: 40, scale: 0.35 },          // per bomblet
+        cluster: { count: 20, agl: 150, spread: 9, W: 40, scale: 0.32 },
+        scatter: 1.4, erectDur: 3.8,
+        plume: { inner: [0.26, 0.5, 6.5], outer: [1.6, 0.45, 19], solid: 1, flare: 0xfff0c8 },
+        trail: { a: 0.72, size: 1.3, r: 0.93, g: 0.93, b: 0.94 },
+        light: [1.0, 0.82, 0.55],
+        skin: { base: '#7f8576', fwd: '#5d6356', label: 'KB-11K ✱ KLS', band: '#d8b02a' },
+    },
+    // Boost-glide vehicle: a depressed boost, then a lifting wedge glider pulls out of the dive and
+    // glides fast and low in a plasma sheath, weaving, before a steep terminal dive.
+    HGV: {
+        id: 'HGV', kind: 'glide', model: 'hgv', launcher: 'TEL',
+        name: 'HV-2 HIPERSONIK', short: 'HIPERSONIK', role: 'LUNCUR',
+        blurb: 'Booster + wahana luncur. Lintasan rendah, meluncur hipersonik, sulit ditebak.',
+        stats: { power: 3, acc: 4, speed: 5, prep: 3 },
+        len: 11.0, r: 0.46, rvY: 7.6, rvLen: 3.2, boosterLen: 7.6,
+        camY: 8.0, noseCam: 3.0,
+        mass0: 6000, prop: 3900, rvMass: 600, twr: 27, vacGain: 1.08, burnMax: 8.0,
+        kFull: 0.0001, kRV: 0.00005, kNormal: 0.00040, mRef: 2400,
+        vertT: 1.0, turnRate: [0.6, 1.0], theta: [34, 30, 27],
+        termN: 4.0, termAcc: 45,
+        fullBurn: true, vMax: 150,
+        glide: { agl: 260, kLift: 0.006, ld: 2.6, weave: 0.2, aim: 0.45 },
+        warhead: { W: 300, scale: 0.85 },
+        scatter: 0.5, erectDur: 5.0,
+        plume: { inner: [0.28, 0.5, 6.5], outer: [1.6, 0.45, 19], solid: 1, flare: 0xfff0c8 },
+        trail: { a: 0.7, size: 1.3, r: 0.92, g: 0.92, b: 0.93 },
+        light: [1.0, 0.82, 0.55],
+        skin: { base: '#3b3d39', fwd: '#2a2c29', label: 'HV-2  ▶  01' },
+    },
+    // Subsonic cruise missile from a canister truck: rocket booster out of an inclined tube, then
+    // wings and inlet deploy and a turbojet carries it low over the terrain on lift (3-DOF flight
+    // with bank-to-turn), to a pop-up and dive. Slow, very precise, smallest warhead.
     CRU: {
-        id: 'CRU', kind: 'cruise', model: 'cruise',
-        name: 'KJ-3 JELAJAH', short: 'JELAJAH',
-        blurb: 'Terbang rendah · sangat presisi · lambat',
-        len: 7.9, r: 0.27, airLen: 6.2, boosterLen: 1.7,
-        camY: 5.2, noseCam: 6.0,
-        mass0: 1650, rvMass: 1150, boosterMass: 500, boosterProp: 300,
-        boostBurn: 2.4, boostAcc: 16,
-        vCruise: 16,           // world m/s ≈ Mach 0.8 on the HUD
-        cruiseAgl: 13,         // terrain-following height (world metres)
-        jetThrust: 4200,       // N, shown on the HUD
-        kFull: 0.00011, kNormal: 0.00042, mRef: 1150,
-        turnRate: 0.45,        // rad/s heading change limit
+        id: 'CRU', kind: 'cruise', model: 'cruise', launcher: 'KJ',
+        name: 'KJ-3 JELAJAH', short: 'JELAJAH', role: 'JELAJAH',
+        blurb: 'Rudal jelajah turbojet. Terbang rendah ikuti medan, belok miring, sangat presisi.',
+        stats: { power: 2, acc: 5, speed: 1, prep: 3 },
+        len: 7.6, r: 0.27, airLen: 6.0, boosterLen: 1.6,
+        camY: 5.0, noseCam: 5.8,
+        mass0: 1430, rvMass: 1150, boosterMass: 280, boosterProp: 140,
+        boostBurn: 2.6, boostThrust: 34000,
+        vCruise: 42,            // world m/s (shown as ≈ Mach 0.72; cruise is time-compressed)
+        hudSpeed: 5.8,          // HUD speed factor (world m/s → displayed m/s)
+        cruiseAgl: 14,          // terrain clearance (world metres; vertical scale is real)
+        jetThrust: 3200,        // N, turbojet maximum
+        wingS: 37, clAlpha: 5.0, clMax: 1.1, cd0: 0.028, kInd: 0.06, nMax: 5,
+        bodyLift: 0.18,         // lift fraction with wings still folded
+        bankMax: 1.05, bankRate: 2.2,
         warhead: { W: 260, scale: 0.75 },
-        scatter: 0.2,
-        erectDur: 5.0,
+        scatter: 0.2, erectDur: 4.0, maxSalvo: 4,
         plume: { inner: [0.14, 0.24, 3.2], outer: [0.8, 0.25, 8], solid: 1, flare: 0xffe8b8 },
         trail: { a: 0.6, size: 0.7, r: 0.92, g: 0.92, b: 0.93 },
         light: [1.0, 0.75, 0.45],
     },
+    // Guided rocket artillery: an 8-tube launcher ripple-fires slim rockets out of inclined tubes.
+    // One body (no separation), canard-steered, flat quasi-ballistic arc, small warheads.
+    RKT: {
+        id: 'RKT', kind: 'ballistic', model: 'rocket', launcher: 'RA',
+        name: 'RA-300 ROKET', short: 'ROKET', role: 'ARTILERI',
+        blurb: 'Roket artileri berpemandu. Salvo cepat 8 tabung, hulu ledak kecil.',
+        stats: { power: 1, acc: 3, speed: 4, prep: 5 },
+        len: 5.0, r: 0.16, rvY: 0, rvLen: 5.0, boosterLen: 5.0,
+        camY: 4.3, noseCam: 4.8,
+        unitary: true,
+        mass0: 800, prop: 380, rvMass: 420, twr: 26, vacGain: 1.06, burnMax: 3.2,
+        kFull: 0.00005, kRV: 0.00005, kNormal: 0.00030, mRef: 420,
+        vertT: 0, turnRate: [0.6, 1.0], theta: [58, 52, 47],
+        termN: 3.5, termAcc: 30,
+        warhead: { W: 90, scale: 0.5 },
+        scatter: 0.9, erectDur: 3.0, maxSalvo: 8,
+        plume: { inner: [0.08, 0.16, 2.6], outer: [0.55, 0.16, 7], solid: 1, flare: 0xfff0c8 },
+        trail: { a: 0.6, size: 0.55, r: 0.92, g: 0.92, b: 0.93 },
+        light: [1.0, 0.8, 0.5],
+    },
 };
 
-export const TYPE_ORDER = ['LIQ', 'SOL', 'CRU'];
+export const TYPE_ORDER = ['LIQ', 'SOL', 'CLU', 'HGV', 'CRU', 'RKT'];
 export const DEFAULT_TYPE = 'LIQ';
 export function missileType(id) { return MISSILE_TYPES[id] || MISSILE_TYPES[DEFAULT_TYPE]; }
+
+export const LAUNCHERS = {
+    TEL: { id: 'TEL', name: 'TEL 8×8', desc: 'Truk penegak-peluncur' },
+    KJ: { id: 'KJ', name: 'PELUNCUR TABUNG', desc: '4 tabung miring, rudal jelajah' },
+    RA: { id: 'RA', name: 'PELUNCUR ROKET', desc: '8 tabung, salvo cepat' },
+};

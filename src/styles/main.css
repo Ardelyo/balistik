@@ -124,15 +124,32 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 #tgt-info { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 10px; letter-spacing: .1em; }
 #tgtLbl { color: #ffe2b0; text-align: right; }
 #tgtLbl.civ { color: var(--red); }
-/* missile type selector: three equal touch targets (≥ 44 px tall) */
+/* weapon selector: 3×2 grid of type cards (≥ 44 px touch targets) + detail strip */
 #wpn-box { padding: 8px 10px 0; border-top: 1px solid var(--line); }
-#wpn-row { display: flex; gap: 6px; }
-.wpn { flex: 1; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid var(--line); color: var(--amber-dim); transition: background .15s, color .15s, border-color .15s; }
-.wpn b { font-size: 11px; letter-spacing: .14em; font-weight: 700; }
-.wpn i { font-style: normal; font-size: 7px; letter-spacing: .12em; opacity: .75; }
+#wpn-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 9px; letter-spacing: .14em; margin-bottom: 6px; }
+#wpnLaunch { color: #9fe0a0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#wpnLaunch.busy { color: var(--amber); }
+#wpn-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.wpn { min-height: 48px; padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 1px solid var(--line); color: var(--amber-dim); background: rgba(0, 0, 0, .18); transition: background .15s, color .15s, border-color .15s; }
+.wpn svg { width: 40px; height: 14px; opacity: .8; }
+.wpn b { font-size: 9.5px; letter-spacing: .1em; font-weight: 700; }
+.wpn i { font-style: normal; font-size: 7px; letter-spacing: .14em; opacity: .7; }
 .wpn.on { color: #fff1d6; border-color: var(--amber); background: var(--amber-faint); box-shadow: inset 0 -2px 0 var(--amber); }
+.wpn.on svg { opacity: 1; color: var(--amber); }
 .wpn:active { background: var(--amber-faint); }
-#wpnInfo { font-size: 8px; letter-spacing: .12em; color: var(--amber-dim); text-align: center; padding: 6px 0 0; min-height: 1em; }
+#wpn-detail { padding: 7px 0 2px; }
+#wpnName { font-size: 11px; letter-spacing: .12em; color: #fff1d6; font-weight: 700; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+#wpnName small { font-size: 8px; color: var(--amber-dim); font-weight: 400; letter-spacing: .1em; white-space: nowrap; }
+#wpnStats { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin-top: 6px; }
+#wpnStats .st { display: flex; justify-content: space-between; align-items: center; font-size: 7.5px; letter-spacing: .12em; color: var(--amber-dim); }
+#wpnStats em { display: flex; gap: 2px; }
+#wpnStats u { display: block; width: 9px; height: 5px; background: rgba(255, 176, 64, .14); }
+#wpnStats u.f { background: var(--amber); }
+#wpnInfo { font-size: 8.5px; line-height: 1.45; letter-spacing: .04em; color: rgba(255, 226, 176, .72); padding-top: 6px; min-height: 2.9em; }
+/* status panel: launcher rows carry their loaded type; others dim when not the selected family */
+#battery .row .k em { font-style: normal; margin-left: 6px; color: var(--amber-dim); font-size: 8px; letter-spacing: .1em; }
+#battery .row.dim { opacity: .45; }
+#telDots i.dim { opacity: .35; }
 #fire-row { display: flex; gap: 10px; padding: 10px; border-top: 1px solid var(--line); align-items: stretch; }
 .stepper { display: flex; align-items: center; border: 1px solid var(--line); }
 .step { width: 44px; height: 52px; font-size: 20px; color: var(--amber); }
@@ -274,7 +291,8 @@ body.fpv-on #hint { display: none; }
 @media (max-width: 760px), (max-height: 520px) {
   #hud-tl { min-width: 0; padding: 8px 10px; font-size: 10px; max-width: 46vw; }
   #hud-tl .brand { font-size: 9px; margin-bottom: 4px; }
-  #battery, #timeRow, #splRow { display: none; }
+  #battery, #timeRow, #splRow, #wxRow { display: none; }
+  #windRow span:last-child { font-size: 0.92em; }
   #batteryMini { display: flex; }
   #mhud { margin-top: 4px; padding-top: 4px; }
   .row { gap: 8px; padding: 2px 0; }
@@ -368,9 +386,16 @@ body.fpv-on #hint { display: none; }
   #fpv .fpv-corner { display: none; }
 }
 
-/* compact screens: tighter selector, no blurb */
+/* compact screens: one scrolling strip of type chips, no detail strip */
 @media (max-height: 520px) and (orientation: landscape) {
   #wpn-box { padding: 6px 8px 0; }
-  .wpn { min-height: 40px; }
-  .wpn i, #wpnInfo { display: none; }
+  #wpn-head { display: none; }
+  #wpn-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  #wpn-row::-webkit-scrollbar { display: none; }
+  .wpn { flex: 0 0 64px; min-height: 44px; scroll-snap-align: start; }
+  .wpn i, #wpn-detail { display: none; }
+}
+/* phones in portrait: keep the grid but drop the long blurb */
+@media (max-width: 760px) and (orientation: portrait) {
+  #wpnInfo { display: none; }
 }

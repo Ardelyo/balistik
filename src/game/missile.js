@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CFG, gnd, windAt, airDensity, clamp, smoothstep, rand, lerp } from './config.js';
+import { CFG, gnd, windAt, airDensity, tempAt, addCoriolis, ENV, clamp, smoothstep, rand, lerp } from './config.js';
 import { FX } from './particles.js';
 import { TEX } from '../engine/assets.js';
 import { MISSILE_TYPES } from './missileTypes.js';
@@ -171,13 +171,14 @@ function buildLiquidModel(spec) {
 // Solid-motor round: one filament-wound motor case (no tank joints), a flared aft skirt with
 // four small all-moving fins, a gimballed nozzle instead of jet vanes, and a slimmer conical RV.
 // ---------------------------------------------------------------------------
-function solidSkin() {
+function solidSkin(spec) {
+    const K = spec.skin || {};
     const c = document.createElement('canvas'); c.width = 1024; c.height = 2048;
     const g = c.getContext('2d');
     const W = 1024, Hh = 2048;
     // two-tone: sand-grey motor case, darker forward section
-    g.fillStyle = '#8c8a78'; g.fillRect(0, 0, W, Hh);
-    g.fillStyle = '#6d6c5c'; g.fillRect(0, 0, W, Hh * 0.18);
+    g.fillStyle = K.base || '#8c8a78'; g.fillRect(0, 0, W, Hh);
+    g.fillStyle = K.fwd || '#6d6c5c'; g.fillRect(0, 0, W, Hh * 0.18);
     for (let i = 0; i < 7000; i++) {
         g.fillStyle = `rgba(${Math.random() < 0.5 ? '30,30,22' : '170,168,150'},${Math.random() * 0.04})`;
         g.fillRect(Math.random() * W, Math.random() * Hh, 2 + Math.random() * 18, 1 + Math.random() * 50);
@@ -190,18 +191,18 @@ function solidSkin() {
     // roll-reference stripes and stencils
     g.fillStyle = '#1a1a14'; g.fillRect(0, Hh * 0.94, 256, Hh * 0.04); g.fillRect(512, Hh * 0.94, 256, Hh * 0.04);
     g.fillStyle = 'rgba(25,25,18,0.85)'; g.font = 'bold 58px monospace';
-    g.save(); g.translate(560, Hh * 0.62); g.rotate(-Math.PI / 2); g.fillText('KB-11  ◆  2-4', 0, 0); g.restore();
+    g.save(); g.translate(560, Hh * 0.62); g.rotate(-Math.PI / 2); g.fillText(K.label || spec.name, 0, 0); g.restore();
     g.font = 'bold 26px monospace'; g.fillText('MOTOR PADAT', 140, Hh * 0.45); g.fillText('BAHAYA · KELAS 1.1', 140, Hh * 0.49);
     g.fillStyle = '#c23a20'; g.fillRect(800, Hh * 0.3, 70, 70);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     return t;
 }
 
-let SHARED_SOL = null;
+const SHARED_SOL = new Map();
 function sharedSolid(spec) {
-    if (SHARED_SOL) return SHARED_SOL;
+    if (SHARED_SOL.has(spec.id)) return SHARED_SOL.get(spec.id);
     const R = spec.r, seg = 32;
-    const body = new THREE.MeshStandardMaterial({ map: solidSkin(), roughness: 0.6, metalness: 0.15 });
+    const body = new THREE.MeshStandardMaterial({ map: solidSkin(spec), roughness: 0.6, metalness: 0.15 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x2a2a24, roughness: 0.6, metalness: 0.5 });
     const nozzle = new THREE.MeshStandardMaterial({ color: 0x222020, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide });
     const fin = new THREE.MeshStandardMaterial({ color: 0x5e5d4f, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
@@ -225,8 +226,9 @@ function sharedSolid(spec) {
     rvPts.push(new THREE.Vector2(0, L + 0.02));
     const rvGeo = new THREE.LatheGeometry(rvPts, seg);
     const tipGeo = new THREE.SphereGeometry(0.045, 12, 8); tipGeo.translate(0, L - 0.03, 0);
-    SHARED_SOL = { body, dark, nozzle, fin, steel: shared().steel, rvMap: shared().rvMap, bodyGeo, skirtGeo, baseGeo, ringGeo, tunnelGeo, nozGeo, finGeo, rvGeo, tipGeo };
-    return SHARED_SOL;
+    const S = { body, dark, nozzle, fin, steel: shared().steel, rvMap: shared().rvMap, bodyGeo, skirtGeo, baseGeo, ringGeo, tunnelGeo, nozGeo, finGeo, rvGeo, tipGeo };
+    SHARED_SOL.set(spec.id, S);
+    return S;
 }
 
 function buildSolidModel(spec) {
@@ -251,13 +253,109 @@ function buildSolidModel(spec) {
     const rvMat = new THREE.MeshStandardMaterial({ map: S.rvMap, color: 0xffffff, roughness: 0.75, metalness: 0.1, emissive: 0x000000 });
     add(S.rvGeo, rvMat, rv);
     add(S.tipGeo, S.steel, rv, false);
+    if (spec.skin && spec.skin.band) {
+        // dispenser RV: conventional-munition yellow band and the fairing split lines
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(spec.r * 0.93, spec.r * 1.0, 0.18, 32, 1, true), new THREE.MeshStandardMaterial({ color: spec.skin.band, roughness: 0.6 }));
+        band.position.y = 0.35; rv.add(band);
+    }
     rv.position.y = spec.rvY;
     root.add(booster); root.add(rv);
     return { spec, root, booster, rv, rvMat, vanes: null, rudders, nozzle };
 }
 
+// ---------------------------------------------------------------------------
+// Boost-glide round: the solid booster carries a flat-bottomed wedge glider under a two-piece
+// conical shroud; the shroud halves are thrown off at separation.
+// ---------------------------------------------------------------------------
+let GLIDER = null;
+function gliderGeo(spec) {
+    if (GLIDER) return GLIDER;
+    const L = spec.rvLen;
+    // cross-section: flat bottom, faceted top; scaled from full width at the base to a point
+    const g = new THREE.BufferGeometry();
+    const sec = (y, k) => { const w = 0.62 * k, h = 0.34 * k; return [[-w, y, -h * 0.35], [w, y, -h * 0.35], [w * 0.45, y, h * 0.65], [-w * 0.45, y, h * 0.65]]; };
+    const a = sec(0.05, 1), b = sec(L * 0.82, 0.18), tip = [0, L, 0.02];
+    const pos = [];
+    const tri = (p, q, r) => pos.push(...p, ...q, ...r);
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; tri(a[i], a[j], b[j]); tri(a[i], b[j], b[i]); tri(b[i], b[j], tip); }
+    tri(a[0], a[2], a[1]); tri(a[0], a[3], a[2]);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    // two small tail fins
+    const fin = new THREE.BoxGeometry(0.03, 0.42, 0.3); fin.translate(0, 0.22, 0.32);
+    // shroud: half cone shells
+    const half = (s0) => { const c = new THREE.CylinderGeometry(0.02, spec.r, L, 24, 1, true, s0, Math.PI); c.translate(0, L / 2, 0); return c; };
+    GLIDER = { body: g, fin, shroudA: half(0), shroudB: half(Math.PI) };
+    return GLIDER;
+}
+
+function buildGlideModel(spec) {
+    const m = buildSolidModel(spec);
+    const G = gliderGeo(spec);
+    // replace the conical RV with the glider and its shroud
+    while (m.rv.children.length) m.rv.remove(m.rv.children[0]);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2d2a26, roughness: 0.7, metalness: 0.25, emissive: 0x000000 });
+    const glider = new THREE.Mesh(G.body, mat); glider.castShadow = true; m.rv.add(glider);
+    for (const sx of [0.3, -0.3]) { const f = new THREE.Mesh(G.fin, mat); f.position.x = sx; f.rotation.y = sx * 0.6; m.rv.add(f); }
+    const shMat = new THREE.MeshStandardMaterial({ color: 0x4a4c46, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
+    m.shroud = [new THREE.Mesh(G.shroudA, shMat), new THREE.Mesh(G.shroudB, shMat)];
+    for (const s of m.shroud) { s.castShadow = true; m.rv.add(s); }
+    m.rvMat = mat;
+    return m;
+}
+
+// ---------------------------------------------------------------------------
+// Guided artillery rocket: one slim body (no separation), wrap-around tail fins and four
+// canards that steer it; launched from an inclined tube.
+// ---------------------------------------------------------------------------
+let ROCKET = null;
+function buildRocketModel(spec) {
+    if (!ROCKET) {
+        const R = spec.r, L = spec.len, seg = 20;
+        const c = document.createElement('canvas'); c.width = 256; c.height = 1024;
+        const g = c.getContext('2d');
+        g.fillStyle = '#56593f'; g.fillRect(0, 0, 256, 1024);
+        for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '20,20,10' : '140,140,110'},${Math.random() * 0.05})`; g.fillRect(Math.random() * 256, Math.random() * 1024, 1 + Math.random() * 8, 1 + Math.random() * 30); }
+        g.fillStyle = '#d8b02a'; g.fillRect(0, 150, 256, 18);
+        g.fillStyle = 'rgba(230,228,210,0.85)'; g.font = 'bold 26px monospace';
+        g.save(); g.translate(150, 700); g.rotate(-Math.PI / 2); g.fillText('RA-300 ▲', 0, 0); g.restore();
+        const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+        const pts = [new THREE.Vector2(0.06, 0), new THREE.Vector2(R, 0.08)];
+        pts.push(new THREE.Vector2(R, L - 0.9));
+        for (let i = 1; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(R * Math.cos(t * Math.PI / 2) ** 0.7, L - 0.9 + t * 0.9)); }
+        const bodyGeo = new THREE.LatheGeometry(pts, seg);
+        const noz = new THREE.CylinderGeometry(0.07, 0.1, 0.16, 12, 1, true); noz.translate(0, -0.05, 0);
+        // wrap-around fins: curved strips hinged at the tail
+        const finGeo = new THREE.BoxGeometry(0.28, 0.42, 0.015); finGeo.translate(R + 0.14, 0.25, 0);
+        const canGeo = new THREE.BoxGeometry(0.16, 0.14, 0.012); canGeo.translate(R + 0.08, 0, 0);
+        ROCKET = {
+            body: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.25, emissive: 0x000000 }),
+            dark: new THREE.MeshStandardMaterial({ color: 0x23241d, roughness: 0.6, metalness: 0.5, side: THREE.DoubleSide }),
+            bodyGeo, noz, finGeo, canGeo,
+        };
+    }
+    const S = ROCKET;
+    const root = new THREE.Group(), booster = new THREE.Group(), rv = new THREE.Group();
+    const add = (geo, mat, parent, shadow = true) => { const mm = new THREE.Mesh(geo, mat); mm.castShadow = shadow; parent.add(mm); return mm; };
+    const rvMat = S.body.clone();
+    add(S.bodyGeo, rvMat, booster);
+    add(S.noz, S.dark, booster, false);
+    for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2; booster.add(p); add(S.finGeo, S.dark, p, false); }
+    const rudders = [];
+    for (let i = 0; i < 4; i++) {
+        const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2 + Math.PI / 4; booster.add(p);
+        const r = new THREE.Group(); r.position.y = spec.len - 1.05; p.add(r); add(S.canGeo, S.dark, r, false);
+        rudders.push(r);
+    }
+    root.add(booster); root.add(rv);
+    return { spec, root, booster, rv, rvMat, vanes: null, rudders, nozzle: null, canards: true };
+}
+
 export function buildBallisticModel(spec) {
-    return spec.model === 'solid' ? buildSolidModel(spec) : buildLiquidModel(spec);
+    if (spec.model === 'solid') return buildSolidModel(spec);
+    if (spec.model === 'hgv') return buildGlideModel(spec);
+    if (spec.model === 'rocket') return buildRocketModel(spec);
+    return buildLiquidModel(spec);
 }
 
 // ---------------------------------------------------------------------------
@@ -325,8 +423,9 @@ export const SUBSTEP = 1 / 240;
 // per-type mass, thrust and drag constants come from the spec (missileTypes.js)
 const K_TUMBLE_AX = 0.0003, K_TUMBLE_BROAD = 0.0024;
 
-// speed of sound in the displayed atmosphere: falls with temperature up to the tropopause
-export function soundSpeedDisplay(hd) { return 340 - 45 * smoothstep(0, 11000, hd); }
+// speed of sound in the displayed atmosphere: a = √(γRT), T from the weather's surface temperature
+// with the standard lapse rate up to the tropopause
+export function soundSpeedDisplay(hd) { return 20.05 * Math.sqrt(tempAt(hd)); }
 export function machOf(speed, agl) { return speed * CFG.DISPLAY_SCALE / 2.2 / soundSpeedDisplay(Math.max(0, agl) * CFG.DISPLAY_SCALE); }
 
 // slender body: flat subsonic, transonic drag rise peaking just above Mach 1, falling with M
@@ -345,10 +444,10 @@ const CD_BODY_REF = cdBody(8), CD_RV_REF = cdRV(8);
 export const kFull = (S, M, mass) => S.kFull * cdBody(M) / CD_BODY_REF * (S.mRef / mass);
 const kRV = (S, M) => S.kRV * cdRV(M) / CD_RV_REF;
 
-const _w = { x: 0, y: 0, z: 0 };
+const _w = { x: 0, y: 0, z: 0 }, _wv = { x: 0, y: 0, z: 0 };
 export function dragAccel(pos, vel, k, t, out) {
-    windAt(pos.y, t, _w);
-    const rx = vel.x - _w.x, ry = vel.y, rz = vel.z - _w.z;
+    windAt(pos.y, t, _w, pos.x, pos.z);
+    const rx = vel.x - _w.x, ry = vel.y - _w.y, rz = vel.z - _w.z;
     const sp = Math.sqrt(rx * rx + ry * ry + rz * rz);
     const f = -k * airDensity(pos.y) * sp;
     out.set(rx * f, ry * f, rz * f);
@@ -377,6 +476,7 @@ function predictImpact(S, p0, v0, t0, mass, stackLeft, out) {
     for (let i = 0; i < 3000; i++) {
         const M = machOf(_pv.length(), _pp.y - gnd(_pp.x, _pp.z));
         dragAccel(_pp, _pv, tt < stackLeft ? kFull(S, M, mass) : kRV(S, M), t0, _pa);
+        addCoriolis(_pv, _pa);
         _pv.x += _pa.x * dt; _pv.y += (_pa.y - CFG.GRAVITY) * dt; _pv.z += _pa.z * dt;
         _pp.addScaledVector(_pv, dt);
         tt += dt;
@@ -411,7 +511,10 @@ export class Missile {
         this.aimOffset = new THREE.Vector3();
         this.launchPos = this.pos.clone();
         this.age = 0; this.phase = 'IGNITION'; this.alive = true;
-        this.burnMax = S.burnMax || 0; this.burnT = 0; this.thrusting = true;
+        // solid propellant burns faster when the grain is warm (pressure exponent σp ≈ 0.18 %/K
+        // around 21 °C): a hot day gives more thrust for a shorter burn, a cold night the reverse
+        this.kT = S.plume && S.plume.solid ? Math.exp(0.0018 * (ENV.T0K - 294.15)) : 1;
+        this.burnMax = (S.burnMax || 0) / this.kT; this.burnT = 0; this.thrusting = true;
         this.mass = S.mass0; this.throttle = 0; this.thrustN = 0;
         const R = Math.hypot(target.x - this.pos.x, target.z - this.pos.z);
         const th = S.theta || [70, 70, 70];
@@ -444,7 +547,7 @@ export class Missile {
             // turbopumps spool up on the pad, missile held down by the launch table
             this.throttle = Math.min(0.35, this.age * 0.7);
             this._exhaust(dt, t, 0.5 + this.age * 0.8, true);
-            if (this.age > 0.55) { this.phase = 'BOOST'; hooks.onLiftoff && hooks.onLiftoff(this); }
+            if (this.age > (this.spec.unitary ? 0.15 : 0.55)) { this.phase = 'BOOST'; hooks.onLiftoff && hooks.onLiftoff(this); }
             return;
         }
         // fixed sub-steps: physics, guidance and collision are frame-rate independent
@@ -482,15 +585,19 @@ export class Missile {
         const S = this.spec;
         const k = stack ? kFull(S, this.mach, this.mass) : kRV(S, this.mach);
         acc.add(dragAccel(this.pos, this.vel, k, t, _a));
-        if (sp > 2) {
-            const vh = _b.copy(this.vel).divideScalar(sp);
+        // normal force from the angle of attack against the AIR (wind and gusts included): a
+        // crosswind at lift-off shows up as incidence the steering has to fly through
+        const va = this.airVel(t, _b), sa = va.length();
+        if (sa > 2) {
+            const vh = va.divideScalar(sa);
             const cosA = clamp(this.dir.dot(vh), -1, 1);
             this.aoa = Math.acos(cosA);
             const n = _c.copy(this.dir).addScaledVector(vh, -cosA);
             const nl = n.length();
-            if (nl > 1e-4) acc.addScaledVector(n, S.kNormal * rho * sp * sp * Math.min(nl, 0.5) / nl * (stack ? S.mRef / this.mass : 0.3));
+            if (nl > 1e-4) acc.addScaledVector(n, S.kNormal * rho * sa * sa * Math.min(nl, 0.5) / nl * (stack ? S.mRef / this.mass : 0.3));
         }
         this.gLoad = acc.length() / CFG.GRAVITY;
+        addCoriolis(this.vel, acc);
         acc.y -= CFG.GRAVITY;
 
         // dynamic pressure in display units (kPa) → max-Q
@@ -509,6 +616,12 @@ export class Missile {
         this._collide(hooks);
     }
 
+    // velocity relative to the moving air at the missile
+    airVel(t, out) {
+        windAt(this.pos.y, t, _wv, this.pos.x, this.pos.z);
+        return out.set(this.vel.x - _wv.x, this.vel.y - _wv.y, this.vel.z - _wv.z);
+    }
+
     _turnToward(desired, maxAngle) {
         const ang = this.dir.angleTo(desired);
         if (ang < 1e-6) return 0;
@@ -524,7 +637,7 @@ export class Missile {
         this.burnT += h;
         const S = this.spec;
         const MASS0 = S.mass0, PROP = S.prop;
-        const F_SL = S.twr * MASS0, F_VAC = F_SL * S.vacGain;
+        const F_SL = S.twr * MASS0 * this.kT, F_VAC = F_SL * S.vacGain;
         const mdot = PROP / this.burnMax;
         this.throttle = 0.35 + 0.65 * smoothstep(0, 0.9, this.burnT);
         this.mass = Math.max(MASS0 - PROP, this.mass - mdot * this.throttle * h);
@@ -550,8 +663,16 @@ export class Missile {
                 this.aimOffset.x += (this.target.x - imp.x) * 0.85;
                 this.aimOffset.z += (this.target.z - imp.z) * 0.85;
             }
-            if ((vgLen < aT * h * 1.5 && this.burnT > 2) || (vg.dot(this.dir) < 0 && this.burnT > 3)) cut = true;
-            desired.copy(vg).normalize().multiplyScalar(aT).add(_c.set(0, CFG.GRAVITY, 0)).normalize();
+            if (S.fullBurn && this.vel.length() >= (this.vMax || S.vMax)) cut = true;   // thrust termination: energy target reached
+            if (S.fullBurn) {
+                // burn to depletion (boost-glide): once the required velocity is reached keep
+                // accelerating along it; the glide spends the surplus energy
+                if (vgLen < aT * 0.5 || vg.dot(this.dir) < 0) desired.copy(this.vReq).normalize().multiplyScalar(aT).add(_c.set(0, CFG.GRAVITY, 0)).normalize();
+                else desired.copy(vg).normalize().multiplyScalar(aT).add(_c.set(0, CFG.GRAVITY, 0)).normalize();
+            } else {
+                if ((vgLen < aT * h * 1.5 && this.burnT > 2) || (vg.dot(this.dir) < 0 && this.burnT > 3)) cut = true;
+                desired.copy(vg).normalize().multiplyScalar(aT).add(_c.set(0, CFG.GRAVITY, 0)).normalize();
+            }
         }
         if (cut) {
             // guidance cut-off (or propellant depletion)
@@ -574,7 +695,7 @@ export class Missile {
         if (this.phase === 'COAST') {
             this.coastT += h;
             this.rollRate *= Math.exp(-h * 2);
-            if (this.coastT > SEP_DELAY) this._separate(hooks);
+            if (this.coastT > SEP_DELAY) { if (this.spec.unitary) this.phase = 'RV'; else this._separate(hooks); }
         }
         if (this.phase === 'RV' && this.vel.y < 0) this.phase = 'REENTRY';
         if (this.phase === 'REENTRY' || this.phase === 'TERMINAL') {
@@ -584,14 +705,23 @@ export class Missile {
             this.heat += (target - this.heat) * Math.min(1, h * 2);
             this.heatLoad += this.heat * h;
             this.char = 1 - Math.exp(-this.heatLoad / 4);
-            if (agl < 380 && this.phase === 'REENTRY') this.phase = 'TERMINAL';
+            if (agl < 380 && this.phase === 'REENTRY') {
+                this.phase = 'TERMINAL';
+                if (this.spec.cluster) {
+                    // ballistic wind correction for the dispenser: open upwind of the aim point by
+                    // the drift the high-drag bomblets will pick up on the way down (~2.5 s of wind)
+                    windAt(this.target.y + 60, t, _wv, this.target.x, this.target.z);
+                    this.target.x -= _wv.x * 2.5; this.target.z -= _wv.z * 2.5;
+                }
+            }
             if (this.phase === 'TERMINAL') this._terminalGuidance(acc);
+            if (this.spec.cluster && agl < this.spec.cluster.agl && this.vel.y < 0) { this._dispense(hooks); return; }
         }
-        // aerodynamically stable bodies weathervane into the relative wind
-        const sp = this.vel.length();
+        // aerodynamically stable bodies weathervane into the relative wind (air-relative velocity)
+        const va = this.airVel(t, _des), sp = va.length();
         if (sp > 1) {
             const rate = this.phase === 'COAST' ? 0.6 : 2.0 * Math.max(0.15, rho);
-            const vh = _des.copy(this.vel).divideScalar(sp);
+            const vh = va.divideScalar(sp);
             this._turnToward(vh, this.dir.angleTo(vh) * Math.min(1, rate * h));
         }
     }
@@ -607,8 +737,16 @@ export class Missile {
         acc.add(a);
     }
 
+    // cluster dispenser: the RV splits open and releases its bomblets (handled by the game)
+    _dispense(hooks) {
+        this.alive = false;
+        hooks.onDispense && hooks.onDispense(this.pos.clone(), this.vel.clone(), this);
+        this.dispose();
+    }
+
     // swept collision between the previous and current sub-step
     _collide(hooks) {
+        if (!this.alive) return;
         if (this.phase === 'BOOST' && this.burnT < 0.6) return;
         _tip.copy(this.dir).multiplyScalar(this.bodyLen).add(this.pos);
         let p = null, hit = null;
@@ -715,10 +853,19 @@ export class Missile {
     // control surfaces follow the steering command; per-frame (visual only)
     _animate(dt) {
         const M = this.model;
-        if ((!M.vanes && !M.nozzle) || M.booster.parent !== M.root) return;
+        if ((!M.vanes && !M.nozzle && !M.canards) || M.booster.parent !== M.root) return;
         _qi.copy(this.att).invert();
         const s = _a.copy(this.steer).applyQuaternion(_qi); // turn axis in body frame (x, z)
         const k = 1 - Math.exp(-dt * 12);
+        if (M.canards) {
+            // canards deflect into the turn (they sit ahead of the centre of gravity)
+            for (let i = 0; i < 4; i++) {
+                const th2 = i * Math.PI / 2 + Math.PI / 4;
+                const want = clamp(-(s.x * Math.cos(th2) - s.z * Math.sin(th2)) * 0.5, -0.3, 0.3);
+                M.rudders[i].rotation.x += (want - M.rudders[i].rotation.x) * k;
+            }
+            return;
+        }
         if (!M.vanes) {
             // solid motor: the whole nozzle gimbals (opposite to the turn), fins trail it
             M.nozzle.rotation.x += (clamp(-s.x * 0.09, -0.08, 0.08) - M.nozzle.rotation.x) * k;

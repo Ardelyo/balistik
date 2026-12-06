@@ -29,6 +29,8 @@ const RECIPES = {
     fuel: { fire: 2.4, fireLife: 2.6, soot: [0.06, 0.055, 0.05], sootK: 1.8, dust: [0.5, 0.45, 0.38], dustK: 0.35, ejecta: 0.1, rocks: 0.15, crater: 0.15, column: 1.6, cap: 1.5, capH: 62, streamers: 5, sparks: 0.6, haze: 0.4, light: 0xff7a22, lightDur: 6.5, rolling: true },
     // vehicle: small fireball, black smoke, ammunition cooking off for a few seconds
     vehicle: { fire: 0.7, fireLife: 1.2, soot: [0.08, 0.075, 0.07], sootK: 1.2, dust: [0.55, 0.48, 0.38], dustK: 0.4, ejecta: 0.2, rocks: 0.2, crater: 0.1, column: 0.8, cap: 0, capH: 0, streamers: 6, sparks: 1.4, haze: 0.3, light: 0xff8a3a, lightDur: 2.5, cookoff: true },
+    // cluster bomblet: sharp small burst, sparks and a dust puff, no crater or mushroom
+    bomblet: { fire: 0.55, fireLife: 0.7, soot: [0.2, 0.18, 0.16], sootK: 0.5, dust: [0.62, 0.53, 0.41], dustK: 0.6, ejecta: 0.5, rocks: 0.3, crater: 0, column: 0, cap: 0, capH: 0, streamers: 2, sparks: 1.4, haze: 0.2, light: 0xffa050, lightDur: 0.7 },
     // spent booster crash: residual hypergolic propellant → orange-brown nitrogen dioxide cloud
     booster: { fire: 0.8, fireLife: 1.4, soot: [0.45, 0.25, 0.11], sootK: 1.3, dust: [0.6, 0.5, 0.38], dustK: 0.6, ejecta: 0.4, rocks: 0.5, crater: 0.4, column: 0.9, cap: 0, capH: 0, streamers: 4, sparks: 0.8, haze: 0.4, light: 0xff9a40, lightDur: 2.2 },
 };
@@ -173,11 +175,13 @@ export class Explosions {
         const destroyed = targets ? targets.applyBlast(p, W, opts.direct) : [];
 
         // shock arrival → camera + sound (handled by host)
-        this.ctx.onShock && this.ctx.onShock(p, S, R.rolling ? 1.5 : 1);
+        // quiet: part of a ripple (cluster bomblets) whose sound another burst already carries
+        if (!opts.quiet) this.ctx.onShock && this.ctx.onShock(p, S, R.rolling ? 1.5 : 1);
 
         this.active.push({ p: p.clone(), gy, S, t: 0, shell, R, kind, smokeT: 0, capT: 0, fireT: 0, hazed: false, onGround, popT: rand(0.4, 1.0) });
         // lingering fires and a smouldering crater
-        if (onGround) {
+        if (onGround && kind === 'bomblet') { if (Math.random() < 0.5) this.addFire(new THREE.Vector3(p.x, gy, p.z), 1.2, rand(4, 9), 0.4); }
+        else if (onGround) {
             const nFire = kind === 'fuel' ? 5 : kind === 'structure' ? 3 : Math.round(2 + S * 2);
             for (let i = 0; i < nFire; i++) this.addFire(new THREE.Vector3(p.x + rand(-5, 5) * S, gy, p.z + rand(-5, 5) * S), 2.5 * S * (R.rolling ? 1.5 : 1), rand(6, 18) * (R.rolling ? 2.5 : 1), R.rolling ? 1.2 : 0.5);
             this.smoulders.push({ p: new THREE.Vector3(p.x, gy, p.z), t: 0, dur: rand(40, 70) * Math.min(1.5, S), r: 3 * S, acc: 0, col: kind === 'fuel' ? 0.1 : 0.32 });

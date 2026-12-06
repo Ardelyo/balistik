@@ -2,6 +2,7 @@
 import { missileType } from './missileTypes.js';
 import { Missile, buildBallisticModel } from './missile.js';
 import { CruiseMissile, buildCruiseModel } from './cruise.js';
+import { GlideMissile } from './glide.js';
 
 export function buildModel(typeId) {
     const spec = missileType(typeId);
@@ -11,7 +12,8 @@ export function buildModel(typeId) {
 export class MissileManager {
     constructor(scene, lights) { this.scene = scene; this.lights = lights; this.list = []; }
     launch(model, worldMatrix, target, launcherPos) {
-        const Cls = model.spec.kind === 'cruise' ? CruiseMissile : Missile;
+        const k = model.spec.kind;
+        const Cls = k === 'cruise' ? CruiseMissile : k === 'glide' ? GlideMissile : Missile;
         const m = new Cls(this.scene, model, worldMatrix, target, this.lights, launcherPos);
         this.list.push(m);
         return m;

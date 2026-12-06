@@ -1,14 +1,13 @@
 import * as THREE from 'three';
-import { CFG, gnd, airDensity, clamp, smoothstep, rand } from './config.js';
+import { CFG, ENV, gnd, airDensity, windAt, addCoriolis, clamp, smoothstep, rand } from './config.js';
 import { FX } from './particles.js';
 import { TEX } from '../engine/assets.js';
-import { Missile, SUBSTEP, machOf, kFull, dragAccel } from './missile.js';
+import { Missile, SUBSTEP } from './missile.js';
 
 // ---------------------------------------------------------------------------
 // Subsonic cruise missile (original design). Local +Y is the nose, +Z the top of the airframe.
-// A short solid booster sits under the tail; after it burns out it drops away, the wings and
-// tail fins flick out, and a small turbojet (ventral intake) carries the airframe at treetop
-// height, following the terrain, to a pop-up and dive on the target.
+// It leaves an inclined canister on a short solid booster; after burnout the booster drops away,
+// the wings, tail fins and ventral inlet deploy, and a small turbojet spools up.
 // ---------------------------------------------------------------------------
 function cruiseSkin() {
     const c = document.createElement('canvas'); c.width = 512; c.height = 1024;
@@ -85,8 +84,10 @@ export function buildCruiseModel(spec) {
     const air = new THREE.Group();
     const bodyMat = S.body;
     add(S.bodyGeo, bodyMat, air);
-    add(S.intakeGeo, S.dark, air, false);
-    add(S.lipGeo, S.dark, air, false);
+    // the ventral inlet is stowed flush in the canister and drops out after launch
+    const inlet = new THREE.Group(); inlet.position.set(0, 0, -spec.r * 0.6); air.add(inlet);
+    const in1 = add(S.intakeGeo, S.dark, inlet, false), in2 = add(S.lipGeo, S.dark, inlet, false);
+    in1.position.z = in2.position.z = spec.r * 0.6;
     add(S.jetGeo, S.nozzle, air, false);
     add(S.winGeo, S.dark, air, false);
     const wings = [];
@@ -104,7 +105,7 @@ export function buildCruiseModel(spec) {
     }
     air.position.y = spec.boosterLen;
     root.add(booster); root.add(air);
-    const m = { spec, root, booster, rv: air, rvMat: bodyMat, vanes: null, rudders: [], nozzle: null, wings, fins };
+    const m = { spec, root, booster, rv: air, rvMat: bodyMat, vanes: null, rudders: [], nozzle: null, wings, fins, inlet };
     setDeploy(m, 0);
     return m;
 }
@@ -114,41 +115,52 @@ function setDeploy(m, k) {
     const e = 1 - (1 - k) ** 3;
     for (const w of m.wings) w.rotation.z = -w.userData.side * (Math.PI / 2) * (1 - e);
     for (const f of m.fins) f.scale.set(0.15 + 0.85 * e, 1, 1);
+    if (m.inlet) m.inlet.scale.set(1, 1, 0.25 + 0.75 * e);
 }
 
 // ---------------------------------------------------------------------------
-// Flight. Boost: rocket thrust with a pitch programme toward the first waypoint. Cruise: an
-// autopilot holds speed and a terrain-following height (looking ahead along the heading for
-// the highest ground or structure), turning at a limited rate through an offset waypoint so
-// a salvo fans out and arrives from different sides. Terminal: pop-up, then a steep dive.
+// Flight: 3-DOF point mass on lift.
+//  - forces: thrust along the body axis, lift from angle of attack (CL = CLα·α ≤ CLmax),
+//    drag = q·S·(CD0 + k·CL²), gravity. Air density from the world atmosphere.
+//  - control by lift vector: guidance asks for an acceleration across the flight path; the lift
+//    needed is that minus the cross-path part of gravity. Its direction sets the bank angle
+//    (bank-to-turn, rate-limited), its size sets α (limited by CLmax and the g limit).
+//  - boost: the folded airframe gets only body lift, the booster's jet tabs add steering.
+//  - cruise: heading hold through waypoints, terrain following that looks ahead along the
+//    track for the highest ground or roof, speed hold by throttle.
+//  - terminal: pop-up, then a proportional-navigation dive.
+// World units are compressed: the aerodynamic reference area is calibrated so cruise needs a
+// realistic CL ≈ 0.25 at the world cruise speed; the HUD converts speed with spec.hudSpeed.
 // ---------------------------------------------------------------------------
 const UP = new THREE.Vector3(0, 1, 0);
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3(), _f = new THREE.Vector3(), _w = { x: 0, y: 0, z: 0 };
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
+const _g1 = new THREE.Vector3(), _g2 = new THREE.Vector3(), _g3 = new THREE.Vector3();
 const _tipPrev = new THREE.Vector3();
-
-function rotateToward(v, desired, maxAng) {
-    const ang = v.angleTo(desired);
-    if (ang < 1e-6) return 0;
-    v.lerp(_d.copy(desired), Math.min(1, maxAng / ang)).normalize();
-    return ang;
-}
+const RHO0 = 1.225;
 
 export class CruiseMissile extends Missile {
     constructor(scene, model, worldMatrix, target, lights, launcherPos) {
         super(scene, model, worldMatrix, target, lights, launcherPos);
         const S = this.spec;
         this.burnMax = S.boostBurn;
-        this.deploy = 0; this.bank = 0; this.prevHead = null;
+        this.deploy = 0; this.bank = 0; this.bankErr = 0; this.alpha = 0; this.spool = 0; this.thrI = 0;
+        // rough air: the mission planner raises the set clearance so gusts cannot push it into the
+        // ground (≈ 3σ of the vertical gust plus the height-hold error in bumpy air)
+        this.turbPad = ENV.w.turb * (0.22 * ENV.w.wind + 0.4) * 2.2;
+        this.liftDir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.att);
         this.fuel = 1;
-        // offset waypoint: swing out to one side so the approach is not a straight line
+        this.hCmd = null;
+        this.mode = 'BOOST';
+        this.elev0 = Math.asin(clamp(this.dir.y, -1, 1));   // canister elevation
+        // offset waypoint: swing out to one side so the approach is not a straight line and a
+        // salvo arrives from different directions
         const L = this.launchPos, T = this.target;
-        const dx = T.x - L.x, dz = T.z - L.z, R = Math.hypot(dx, dz);
-        const side = (this.id % 2 ? 1 : -1) * rand(0.18, 0.32);
-        const wx = L.x + dx * 0.5 + (-dz / R) * R * side, wz = L.z + dz * 0.5 + (dx / R) * R * side;
+        const dx = T.x - L.x, dz = T.z - L.z, R = Math.max(1, Math.hypot(dx, dz));
+        const side = (this.id % 2 ? 1 : -1) * rand(0.14, 0.26);
+        const wx = L.x + dx * 0.45 + (-dz / R) * R * side, wz = L.z + dz * 0.45 + (dx / R) * R * side;
         this.waypoints = [new THREE.Vector3(wx, 0, wz), new THREE.Vector3(T.x, 0, T.z)];
         this.wpIdx = 0;
-        this.popUp = false;
         this.jetGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.flare, color: 0xffb070, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
         this.jetGlow.scale.setScalar(2.5);
         scene.add(this.jetGlow);
@@ -156,13 +168,18 @@ export class CruiseMissile extends Missile {
 
     get bodyLen() { return this.phase === 'IGNITION' || this.phase === 'BOOST' ? this.spec.len : this.spec.airLen; }
     get rocketBurning() { return this.phase === 'IGNITION' || this.phase === 'BOOST'; }
+    get label() {
+        if (this.phase === 'CRUISE') return this.spool < 0.95 ? 'TURBOJET MENYALA' : 'JELAJAH · IKUTI MEDAN';
+        if (this.phase === 'TERMINAL') return this.mode === 'DIVE' ? 'TERMINAL · MENUKIK' : 'TERMINAL · POP-UP';
+        return null;
+    }
 
     update(dt, t, hooks) {
         this.age += dt;
         if (this.phase === 'IGNITION') {
-            this.throttle = Math.min(0.35, this.age * 0.7);
-            this._exhaust(dt, t, 0.5 + this.age * 0.8, true);
-            if (this.age > 0.45) { this.phase = 'BOOST'; hooks.onLiftoff && hooks.onLiftoff(this); }
+            this.throttle = Math.min(0.4, this.age * 2);
+            this._exhaust(dt, t, 0.4 + this.age * 2, true);
+            if (this.age > 0.2) { this.phase = 'BOOST'; hooks.onLiftoff && hooks.onLiftoff(this); }
             return;
         }
         this.simAcc = Math.min(this.simAcc + dt, 0.25);
@@ -172,128 +189,223 @@ export class CruiseMissile extends Missile {
         if (this.phase === 'BOOST') this._exhaust(dt, t, this.throttle, false);
         else this.plume.grp.visible = false;
         if (this.phase !== 'BOOST') {
-            this.deploy = Math.min(1, this.deploy + dt / 0.7);
+            this.deploy = Math.min(1, this.deploy + dt / 0.6);
             setDeploy(this.model, this.deploy);
-            // fins follow bank and pitch commands
-            for (let i = 0; i < 4; i++) this.model.fins[i].rotation.x = clamp(this.bank * 0.3 * (i % 2 ? 1 : -1), -0.2, 0.2);
+            // tail fins: roll command on the X-tail, pitch with α
+            for (let i = 0; i < 4; i++) this.model.fins[i].rotation.x = clamp((i % 2 ? 1 : -1) * this.bankErr * 0.6 + this.alpha * (i < 2 ? 1 : -1) * 0.8, -0.25, 0.25);
             this._jetFX(dt, t);
         }
         if (this.booster) this._updateBooster(dt, t, hooks);
+    }
+
+    // highest ground (or roof) along the next few seconds of track
+    _clearance(hx, hz, sp, hooks) {
+        let top = -Infinity;
+        const look = Math.max(60, sp * 3.2);
+        for (let i = 0; i <= 8; i++) {
+            const d = (i / 8) * look;
+            const x = this.pos.x + hx * d, z = this.pos.z + hz * d;
+            let y = gnd(x, z);
+            if (hooks.obstacleTop) y = Math.max(y, hooks.obstacleTop(x, z, 8));
+            top = Math.max(top, y);
+        }
+        return top;
     }
 
     _step(h, t, hooks) {
         const S = this.spec;
         _tipPrev.copy(this.dir).multiplyScalar(this.bodyLen).add(this.pos);
         const agl = this.pos.y - gnd(this.pos.x, this.pos.z);
-        const rho = airDensity(this.pos.y);
-        const sp = this.vel.length();
-        this.mach = machOf(sp, agl);
-        const v0x = this.vel.x, v0y = this.vel.y, v0z = this.vel.z;
+        const rho = RHO0 * airDensity(this.pos.y);
+        // air-relative velocity (wind matters for a slow airframe)
+        windAt(this.pos.y, t, _w, this.pos.x, this.pos.z);
+        const va = _a.set(this.vel.x - _w.x, this.vel.y - _w.y, this.vel.z - _w.z);
+        const sp = Math.max(0.5, va.length());
+        const vh = _b.copy(va).divideScalar(sp);
+        const q = 0.5 * rho * sp * sp;
+        const boost = this.phase === 'BOOST';
+        const m = this.mass;
 
-        if (this.phase === 'BOOST') {
+        // thrust
+        if (boost) {
             this.burnT += h;
-            this.throttle = 0.4 + 0.6 * smoothstep(0, 0.4, this.burnT);
+            this.throttle = 0.5 + 0.5 * smoothstep(0, 0.25, this.burnT);
             this.mass = S.mass0 - S.boosterProp * clamp(this.burnT / S.boostBurn, 0, 1);
-            this.thrustN = S.boostAcc * this.mass * this.throttle;
-            // pitch programme: straight up off the rail, then over toward the first waypoint
-            // at a shallow climb
-            if (this.burnT > 0.35) {
-                const wp = this.waypoints[0];
-                const hd = _a.set(wp.x - this.pos.x, 0, wp.z - this.pos.z).normalize();
-                const climb = 0.5 - 0.35 * smoothstep(0.8, S.boostBurn, this.burnT);
-                const des = _b.copy(hd).multiplyScalar(Math.cos(climb)).addScaledVector(UP, Math.sin(climb)).normalize();
-                const ang = this._turnToward(des, 1.1 * h);
-                if (ang > 1e-6) this.steer.crossVectors(this.dir, des).normalize();
-            }
-            const acc = _c.copy(this.dir).multiplyScalar(this.thrustN / this.mass);
-            acc.add(dragAccel(this.pos, this.vel, kFull(S, this.mach, this.mass), t, _a));
-            acc.y -= CFG.GRAVITY;
-            this.vel.addScaledVector(acc, h);
-            if (this.burnT < 0.2 && this.vel.y < 0) this.vel.y = 0;
-            this.pos.addScaledVector(this.vel, h);
-            if (this.burnT >= S.boostBurn) this._separate(hooks);
+            this.thrustN = S.boostThrust * this.throttle;
         } else {
-            this._autopilot(h, t, hooks, agl);
+            this.spool = Math.min(1, this.spool + h / 1.4);
+            this.fuel = Math.max(0, this.fuel - h * this.throttle / 260);
+            this.mass = S.rvMass - 220 * (1 - this.fuel);
         }
-        // telemetry
-        const ax = (this.vel.x - v0x) / h, ay = (this.vel.y - v0y) / h + CFG.GRAVITY, az = (this.vel.z - v0z) / h;
-        const gl = Math.sqrt(ax * ax + ay * ay + az * az) / CFG.GRAVITY;
-        this.gLoad += (gl - this.gLoad) * Math.min(1, h * 6);
-        const vd = sp * CFG.DISPLAY_SCALE / 2.2;
-        this.q = 0.5 * 1.225 * rho * vd * vd / 1000;
+
+        if (boost) { this._boostStep(h, t, hooks, vh, sp, q); return; }
+
+        // perpendicular frame around the air-relative velocity
+        const upP = _c.copy(UP).addScaledVector(vh, -vh.y);
+        if (upP.lengthSq() < 1e-6) upP.set(1, 0, 0); else upP.normalize();
+        const right = _d.crossVectors(vh, upP).normalize();
+
+        // ---- guidance: commanded acceleration across the flight path
+        const aCmd = this._guidance(h, hooks, vh, upP, sp, agl, _e.set(0, 0, 0));
+        if (!boost) this._throttle(h, sp);
+
+        // lift needed = command − cross-path gravity
+        const gPerp = _f.set(0, -CFG.GRAVITY, 0).addScaledVector(vh, CFG.GRAVITY * vh.y);
+        const Lreq = aCmd.sub(gPerp);
+        const wingK = boost ? S.bodyLift : S.bodyLift + (1 - S.bodyLift) * this.deploy;
+        const Sref = S.wingS * wingK;
+        let Lmax = Math.min(S.clMax * q * Sref, S.nMax * CFG.GRAVITY * m) / m;
+        if (boost) Lmax += this.thrustN / m * 0.14;          // jet tabs: ~8° of thrust deflection
+        // bank toward the required lift direction (rate-limited, ±bankMax). When the command needs
+        // the lift to point downward (push-over into the dive) the airframe bunts with negative
+        // lift instead of rolling inverted.
+        const lr = Lreq.length();
+        const vert = Lreq.dot(upP), lat = Lreq.dot(right);
+        const bunt = vert < 0;
+        if (lr > 0.05) {
+            const want = clamp(bunt ? Math.atan2(-lat, -vert) : Math.atan2(lat, vert), -S.bankMax, S.bankMax);
+            const err = want - this.bank;
+            this.bankErr = clamp(err, -1, 1);
+            this.bank += clamp(err, -S.bankRate * h, S.bankRate * h);
+        }
+        const ld = this.liftDir.copy(upP).multiplyScalar(Math.cos(this.bank)).addScaledVector(right, Math.sin(this.bank));
+        const negMax = this.mode === 'DIVE' ? 0.6 : 0.3;
+        const L = clamp(Lreq.dot(ld), -negMax * Lmax, Lmax);
+        const CL = Sref > 0 ? L * m / Math.max(1, q * Sref) : 0;
+        this.alpha = clamp(CL / S.clAlpha, this.mode === 'DIVE' ? -0.2 : -0.08, 0.24);
+        const D = q * S.wingS * (S.cd0 * (boost ? 0.6 : 1) + S.kInd * CL * CL * wingK) / m;
+        const Tm = this.thrustN / m;
+        const ca = Math.cos(this.alpha), sa = Math.sin(this.alpha);
+        // acceleration
+        const acc = _a.copy(vh).multiplyScalar(Tm * ca - D).addScaledVector(ld, L + Tm * sa);
+        this.gLoad += (acc.length() / CFG.GRAVITY - this.gLoad) * Math.min(1, h * 8);
+        addCoriolis(this.vel, acc);
+        acc.y -= CFG.GRAVITY;
+        this.vel.addScaledVector(acc, h);
+        if (boost && this.burnT < 0.25) { /* still guided by the canister rails */ const ax = this.dir; const s0 = this.vel.dot(ax); this.vel.copy(ax).multiplyScalar(Math.max(0, s0)); }
+        this.pos.addScaledVector(this.vel, h);
+        if (boost && this.burnT >= S.boostBurn) this._separate(hooks);
+
+        // attitude: body axis = velocity pitched up by α in the lift plane, top toward the lift
+        const fwd = _b.copy(vh).multiplyScalar(ca).addScaledVector(ld, sa).normalize();
+        const z = _c.copy(ld).addScaledVector(fwd, -ld.dot(fwd)).normalize();
+        const x = _d.crossVectors(fwd, z).normalize();
+        _m.makeBasis(x, fwd, z);
+        _q.setFromRotationMatrix(_m);
+        if (boost && this.burnT < 0.25) { /* rail */ } else this.att.slerp(_q, 1 - Math.exp(-h * 12));
+        this.dir.copy(UP).applyQuaternion(this.att).normalize();
+
+        // telemetry (HUD speed is converted: cruise is time-compressed more than the map)
+        this.aoa = this.alpha;
+        this.mach = sp * S.hudSpeed / 340;
+        const vd = sp * S.hudSpeed;
+        this.q = 0.5 * rho * vd * vd / 1000;
         this.apogee = Math.max(this.apogee, this.pos.y);
         this._collide(hooks);
     }
 
-    // highest ground (or standing structure) along the next stretch of the heading
-    _clearance(hd, hooks) {
-        let top = -Infinity;
-        for (let i = 0; i <= 6; i++) {
-            const d = i * 14;
-            const x = this.pos.x + hd.x * d, z = this.pos.z + hd.z * d;
-            let y = gnd(x, z);
-            if (hooks.obstacleTop) y = Math.max(y, hooks.obstacleTop(x, z, 6));
-            top = Math.max(top, y);
+    // Boost: the body attitude is flown by the booster's jet tabs (thrust-vector control) along a
+    // pitch programme from the canister angle down to a shallow climb, turning toward the first
+    // waypoint; thrust acts along the body axis, so the round climbs away even at zero airspeed.
+    _boostStep(h, t, hooks, vh, sp, q) {
+        const S = this.spec;
+        const m = this.mass;
+        if (this.burnT > 0.25) {
+            const wp = this.waypoints[0];
+            const hd = _c.set(wp.x - this.pos.x, 0, wp.z - this.pos.z);
+            if (hd.lengthSq() < 1e-6) hd.set(this.dir.x, 0, this.dir.z);
+            hd.normalize();
+            // pitch programme: from the canister angle down to a shallow climb at burnout
+            const e = this.elev0 + (0.2 - this.elev0) * smoothstep(0.3, S.boostBurn, this.burnT);
+            const des = hd.multiplyScalar(Math.cos(e)).addScaledVector(UP, Math.sin(e)).normalize();
+            const ang = this._turnToward(des, 0.55 * h);
+            if (ang > 1e-6) this.steer.crossVectors(this.dir, des).normalize();
         }
-        return top;
+        const D = q * S.wingS * S.cd0 * 0.6 / m;
+        const acc = _a.copy(this.dir).multiplyScalar(this.thrustN / m).addScaledVector(vh, -D);
+        this.gLoad += (acc.length() / CFG.GRAVITY - this.gLoad) * Math.min(1, h * 8);
+        addCoriolis(this.vel, acc);
+        acc.y -= CFG.GRAVITY;
+        this.vel.addScaledVector(acc, h);
+        if (this.burnT < 0.25) { const s0 = this.vel.dot(this.dir); this.vel.copy(this.dir).multiplyScalar(Math.max(0, s0)); }  // canister rails
+        this.pos.addScaledVector(this.vel, h);
+        this.aoa = this.vel.lengthSq() > 1 ? this.dir.angleTo(this.vel) : 0;
+        this.mach = sp * S.hudSpeed / 340;
+        const vd = sp * S.hudSpeed;
+        this.q = 0.5 * 1.225 * airDensity(this.pos.y) * vd * vd / 1000;
+        this.apogee = Math.max(this.apogee, this.pos.y);
+        if (this.burnT >= S.boostBurn) {
+            this._separate(hooks);
+            // hand over to the aerodynamic model in level-ish flight, wings level
+            this.bank = 0; this.alpha = 0;
+        }
+        this._collide(hooks);
     }
 
-    _autopilot(h, t, hooks, agl) {
-        const S = this.spec;
-        const T = this.target;
+    _guidance(h, hooks, vh, upP, sp, agl, out) {
+        const S = this.spec, T = this.target;
         const hdist = Math.hypot(T.x - this.pos.x, T.z - this.pos.z);
-        // waypoint sequencing
-        let wp = this.waypoints[this.wpIdx];
-        if (this.wpIdx === 0 && Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < 45) { this.wpIdx = 1; wp = this.waypoints[1]; }
-        if (this.phase === 'CRUISE' && hdist < 120 && this.wpIdx === 1) { this.phase = 'TERMINAL'; this.popUp = true; }
-        let speedWant = S.vCruise;
-        const hd = _a.set(wp.x - this.pos.x, 0, wp.z - this.pos.z);
-        if (hd.lengthSq() < 1e-6) hd.set(this.dir.x, 0, this.dir.z);
-        hd.normalize();
-        let des;
-        if (this.phase === 'TERMINAL' && (!this.popUp || hdist < 60)) {
-            // dive: point straight at the target, accelerating under gravity
-            this.popUp = false;
-            des = _b.copy(T).sub(this.pos).normalize();
-            speedWant = S.vCruise * 1.35;
-            rotateToward(this.dir, des, 1.6 * h);
-        } else {
-            const want = this.popUp ? gnd(T.x, T.z) + 38 : this._clearance(hd, hooks) + S.cruiseAgl;
-            const gamma = clamp(Math.atan2(want - this.pos.y, 45), -0.32, this.popUp ? 0.6 : 0.42);
-            des = _b.copy(hd).multiplyScalar(Math.cos(gamma)).addScaledVector(UP, Math.sin(gamma)).normalize();
-            // heading changes are rate-limited separately from pitch (gentle banked turns)
-            const cur = _c.set(this.dir.x, 0, this.dir.z);
-            if (cur.lengthSq() < 1e-6) cur.copy(hd); else cur.normalize();
-            rotateToward(cur, hd, S.turnRate * h);
-            const pitchNow = Math.asin(clamp(this.dir.y, -1, 1));
-            const pitch = pitchNow + clamp(gamma - pitchNow, -0.7 * h, 0.7 * h);
-            this.dir.copy(cur).multiplyScalar(Math.cos(pitch)).addScaledVector(UP, Math.sin(pitch)).normalize();
+        const gamma = Math.asin(clamp(vh.y, -1, 1));
+        if (this.phase === 'BOOST') {
+            // pitch over from the canister angle toward a shallow climb on the first leg
+            const wp = this.waypoints[0];
+            const gCmd = 0.14;
+            out.copy(upP).multiplyScalar(sp * 1.6 * (gCmd - gamma));
+            out.add(this._lateral(wp, vh, sp, 0.6));
+            return out;
         }
-        // speed hold: turbojet thrust against drag, plus gravity along the path in a dive
-        const sp = this.vel.length();
-        const along = -CFG.GRAVITY * this.dir.y * (this.phase === 'TERMINAL' ? 1 : 0.15);
-        const nsp = Math.max(4, sp + (clamp((speedWant - sp) * 1.2, -5, 5) + along) * h);
-        this.vel.copy(this.dir).multiplyScalar(nsp);
-        this.pos.addScaledVector(this.vel, h);
-        this.fuel = Math.max(0, this.fuel - h / 400);
-        this.mass = S.rvMass - 250 * (1 - this.fuel);
-        this.thrustN = S.jetThrust * clamp(0.6 + (speedWant - sp) * 0.2, 0.4, 1.2);
-        this.aoa = 0.03;
-        // bank into the turn: roll proportional to the heading rate
-        const head = Math.atan2(this.dir.x, this.dir.z);
-        let rate = 0;
-        if (this.prevHead !== null) { rate = head - this.prevHead; if (rate > Math.PI) rate -= Math.PI * 2; if (rate < -Math.PI) rate += Math.PI * 2; rate /= h; }
-        this.prevHead = head;
-        this.bank += (clamp(rate * 1.6, -0.9, 0.9) - this.bank) * Math.min(1, h * 3);
-        // attitude from the flight direction and the bank angle (smoothed: no snap after boost)
-        const f = this.dir;
-        const right = _c.crossVectors(f, UP);
-        if (right.lengthSq() < 1e-6) right.set(1, 0, 0); else right.normalize();
-        const up = _d.crossVectors(right, f).normalize();
-        right.applyAxisAngle(f, this.bank); up.applyAxisAngle(f, this.bank);
-        _m.makeBasis(right, f, up);
-        _q.setFromRotationMatrix(_m);
-        this.att.slerp(_q, 1 - Math.exp(-h * 5));
+        // waypoint sequencing and terminal entry
+        let wp = this.waypoints[this.wpIdx];
+        if (this.wpIdx === 0 && Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < Math.max(60, sp * 2)) { this.wpIdx = 1; wp = this.waypoints[1]; }
+        if (this.phase === 'CRUISE' && this.wpIdx === 1 && hdist < Math.max(170, sp * 4)) { this.phase = 'TERMINAL'; this.mode = 'POPUP'; }
+        const tgY = gnd(T.x, T.z);
+        if (this.mode === 'POPUP' && ((this.pos.y - tgY) > hdist * 0.5 || hdist < 35)) this.mode = 'DIVE';
+        if (this.mode === 'DIVE') {
+            // proportional navigation (N = 4) toward the target
+            const r = _g1.set(T.x - this.pos.x, tgY + 0.5 - this.pos.y, T.z - this.pos.z);
+            const dist = Math.max(1, r.length());
+            const vRel = _g2.copy(this.vel).negate();
+            const w = _g3.copy(r).cross(vRel).divideScalar(dist * dist);
+            out.copy(w.cross(this.vel).multiplyScalar(4));
+            // plus a bias that pulls the nose down onto the line of sight early in the dive
+            const los = r.divideScalar(dist);
+            out.addScaledVector(los.addScaledVector(vh, -los.dot(vh)), sp * 1.5);
+            return out;
+        }
+        // vertical: terrain following (or the pop-up height), climbing faster than descending
+        const hx = vh.x, hz = vh.z, hl = Math.hypot(hx, hz) || 1;
+        const raw = this.mode === 'POPUP' ? tgY + 60 : this._clearance(hx / hl, hz / hl, sp, hooks) + S.cruiseAgl + this.turbPad;
+        if (this.hCmd === null) this.hCmd = Math.max(raw, this.pos.y);
+        this.hCmd += clamp(raw - this.hCmd, -5 * h, (this.mode === 'POPUP' ? 30 : 14) * h);
+        const vs = clamp((this.hCmd - this.pos.y) * 0.9, -7, this.mode === 'POPUP' ? 20 : 11);
+        const gCmd = Math.asin(clamp(vs / sp, -0.45, 0.45));
+        out.copy(upP).multiplyScalar(sp * 2.4 * (gCmd - gamma));
+        out.add(this._lateral(wp, vh, sp, 1.4));
+        return out;
+    }
+
+    // horizontal acceleration that turns the track toward point p (coordinated-turn limited)
+    _lateral(p, vh, sp, gain) {
+        const want = _g1.set(p.x - this.pos.x, 0, p.z - this.pos.z);
+        const hv = _g2.set(vh.x, 0, vh.z);
+        const out = new THREE.Vector3();
+        if (want.lengthSq() < 1 || hv.lengthSq() < 1e-6) return out;
+        want.normalize(); hv.normalize();
+        const err = Math.acos(clamp(want.dot(hv), -1, 1));
+        const side = out.copy(want).addScaledVector(hv, -want.dot(hv));
+        if (side.lengthSq() < 1e-8) return out.set(0, 0, 0);
+        side.normalize();
+        const wMax = CFG.GRAVITY * Math.tan(this.spec.bankMax) / sp;
+        return side.multiplyScalar(sp * Math.min(wMax, gain * err));
+    }
+
+    _throttle(h, sp) {
+        const S = this.spec;
+        const want = this.mode === 'DIVE' ? S.vCruise * 1.3 : S.vCruise;
+        const e = want - sp;
+        this.thrI = clamp(this.thrI + e * h * 0.05, -0.3, 0.6);
+        this.throttle = clamp(0.45 + e * 0.12 + this.thrI, 0.15, 1);
+        this.thrustN = S.jetThrust * this.throttle * this.spool * (this.fuel > 0 ? 1 : 0);
     }
 
     _separate(hooks) {
@@ -316,22 +428,24 @@ export class CruiseMissile extends Missile {
         this.pos = M.rv.position;
         this.att.copy(M.rv.quaternion);
         this.mass = this.spec.rvMass;
+        this.thrustN = 0;
         if (this.light) { this.lights.fade(this.light, 0.5); this.light = null; }
         for (let i = 0; i < 8; i++) FX.smoke.emit({ x: p.x, y: p.y, z: p.z, vx: rand(-3, 3), vy: rand(-3, 3), vz: rand(-3, 3), size: 0.4, size1: 2.5, life: rand(2, 4), a: 0.45, r: 0.88, g: 0.88, b: 0.9, drag: 1.5, wind: 0.2 });
         hooks.onSeparation && hooks.onSeparation(p, this);
     }
 
-    // turbojet: a small hot glow at the tail and a faint heat-tinted exhaust, no smoke trail
+    // turbojet: a small hot glow at the tail and faint heat-tinted exhaust, no smoke trail
     _jetFX(dt, t) {
+        const k = this.spool * (0.4 + 0.6 * this.throttle);
         const tail = _a.copy(this.dir).multiplyScalar(-0.15).add(this.pos);
         this.jetGlow.position.copy(tail);
         const fl = 0.85 + Math.random() * 0.3;
-        this.jetGlow.scale.setScalar(this.camRide ? 0.6 : 2.2 * fl);
-        this.jetGlow.material.opacity = 0.55 * fl;
-        if (Math.random() < 0.5) FX.fire.emit({
+        this.jetGlow.scale.setScalar((this.camRide ? 0.6 : 2.2) * fl * (0.5 + k));
+        this.jetGlow.material.opacity = 0.55 * fl * k;
+        if (Math.random() < 0.5 * k) FX.fire.emit({
             x: tail.x, y: tail.y, z: tail.z,
-            vx: -this.dir.x * 12 + this.vel.x * 0.7, vy: -this.dir.y * 12 + this.vel.y * 0.7, vz: -this.dir.z * 12 + this.vel.z * 0.7,
-            size: 0.35, size1: 0.9, life: 0.12, heat: 0.7, cool: 6, r: 1, g: 0.9, b: 0.8, a: 0.25, drag: 3, wind: 0,
+            vx: -this.dir.x * 14 + this.vel.x * 0.7, vy: -this.dir.y * 14 + this.vel.y * 0.7, vz: -this.dir.z * 14 + this.vel.z * 0.7,
+            size: 0.35, size1: 0.9, life: 0.1, heat: 0.7, cool: 6, r: 1, g: 0.9, b: 0.8, a: 0.22, drag: 3, wind: 0,
         });
     }
 

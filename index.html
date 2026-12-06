@@ -34,7 +34,7 @@
             <p id="boot-progress" class="boot-progress"></p>
             <div class="hints desk">
                 <span><b>SERET</b> LIHAT</span><span><b>WASD</b> GERAK</span><span><b>Q/E</b> NAIK/TURUN</span>
-                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span>
+                <span><b>GULIR</b> ZOOM</span><span><b>C</b> KAMERA</span><span><b>R</b> GANTI RUDAL</span><span><b>F</b> TEMBAK</span><span><b>T</b> WAKTU</span><span><b>N</b> CUACA</span>
             </div>
             <div class="hints touch">
                 <span><b>SERET</b> LIHAT</span><span><b>CUBIT</b> ZOOM</span><span><b>JOYSTICK</b> GERAK (KAMERA BEBAS)</span>
@@ -59,6 +59,8 @@
                 <div class="row"><span class="k">RUDAL TERSISA</span><span id="mhAmmo">0</span></div>
                 <div class="row" id="mhCivRow"><span class="k">KORBAN SIPIL</span><span id="mhCiv">0</span></div>
             </div>
+            <div class="row" id="wxRow"><span class="k">CUACA</span><span id="wxLbl">—</span></div>
+            <div class="row" id="windRow"><span class="k">ANGIN</span><span id="windLbl">—</span></div>
             <div class="row" id="splRow"><span class="k">TINGKAT SUARA</span><span id="splLbl">— dB</span></div>
         </div>
 
@@ -67,6 +69,7 @@
             <button class="chip" id="btn-cam" title="Mode kamera (C)">KAM · <b id="camLbl">TEL</b></button>
             <button class="chip icon" id="btn-more" title="Pengaturan" aria-label="Pengaturan" aria-expanded="false">⚙</button>
             <div id="hud-more">
+                <button class="chip" id="btn-wx" title="Cuaca (N)">CUACA · <b id="wxChip">CERAH</b></button>
                 <button class="chip" id="btn-time" title="Waktu (T)">WAKTU · <b id="todLbl">MALAM</b></button>
                 <button class="chip" id="btn-q" title="Kualitas grafis">GFX · <b id="qLbl">-</b></button>
                 <button class="chip" id="btn-aud" title="Output audio spasial (binaural / stereo / 5.1 / 7.1)">AUDIO · <b id="audLbl">BINAURAL</b></button>
@@ -115,10 +118,7 @@
                 <div id="map-hint">KETUK PETA UNTUK MEMILIH SASARAN</div>
             </div>
             <div id="tgt-info"><span class="k">SASARAN</span><span id="tgtLbl">BELUM DIPILIH</span></div>
-            <div id="wpn-box">
-                <div id="wpn-row" role="radiogroup" aria-label="Tipe rudal"></div>
-                <div id="wpnInfo"></div>
-            </div>
+            <div id="wpn-box"></div>
             <div id="fire-row">
                 <div class="stepper">
                     <button class="step" id="btn-minus" aria-label="Kurangi">−</button>

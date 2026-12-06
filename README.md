@@ -20,16 +20,33 @@ Ada dua mode permainan: **Mode Misi** (enam misi bertahap dengan sasaran, rudal 
 - **Penanda sasaran**: chevron merah di atas setiap sasaran misi yang belum hancur, dan kotak merah berkedip di peta taktis.
 - **Progres tersimpan** di browser (bintang, skor terbaik, waktu terbaik). Menu misi menjeda jam misi.
 
-### Tipe rudal
-Pilih tipe di panel tembak (atau tekan **R**). Semua desain generik dan orisinal. Parameternya ada di `src/game/missileTypes.js`.
+### Tipe rudal dan peluncur
+Pilih tipe di panel **PERSENJATAAN** (atau tekan **R**). Peluncur yang membawa tipe itu disorot di panel baterai. Semua desain generik dan orisinal. Parameternya ada di `src/game/missileTypes.js`.
 
-| Tipe | Ciri | Hulu ledak |
-|---|---|---|
-| **KB-07 CAIR** | Rudal balistik berbahan bakar cair: bakar panjang, kemudi *jet vane*, persiapan 6 detik | 450 kg |
-| **KB-11 PADAT** | Rudal balistik berbahan bakar padat: bakar singkat dan keras, asap putih pekat, nosel gimbal, persiapan 3,8 detik, RV bermanuver lebih tajam (lebih akurat) | 360 kg |
-| **KJ-3 JELAJAH** | Rudal jelajah subsonik: booster roket lalu turbojet, sayap membuka setelah booster lepas, terbang rendah mengikuti medan dan melewati bangunan, berbelok melalui *waypoint* samping, lalu *pop-up* dan menukik ke sasaran. Lambat tetapi sangat presisi | 260 kg |
+| Tipe | Peluncur | Ciri | Hulu ledak |
+|---|---|---|---|
+| **KB-07 CAIR** | TEL 8×8 | Rudal balistik berbahan bakar cair: bakar panjang, kemudi *jet vane*, persiapan 6 detik | 450 kg |
+| **KB-11 PADAT** | TEL 8×8 | Rudal balistik berbahan bakar padat: bakar singkat dan keras, asap putih pekat, nosel gimbal, RV bermanuver | 360 kg |
+| **KB-11K KLASTER** | TEL 8×8 | Kepala dispenser membuka sekitar 150 m di atas sasaran dan menebar 20 bom kecil berpita. Titik buka digeser melawan angin sebesar perkiraan hanyutnya | 20 × 40 kg |
+| **HV-2 HIPERSONIK** | TEL 8×8 | Booster dengan lintasan rendah, lalu wahana luncur berbentuk baji yang terbang dengan gaya angkat (L/D 2,6), meliuk, dan menukik di akhir | 300 kg |
+| **KJ-3 JELAJAH** | Peluncur tabung (4 tabung miring) | Booster keluar dari tabung, sayap dan saluran udara membuka, lalu turbojet. Fisika 3-DOF: gaya angkat dari sudut serang, drag induksi, belok dengan memiringkan badan (*bank-to-turn*), mengikuti medan, rute memutar lewat *waypoint*, lalu *pop-up* dan menukik | 260 kg |
+| **RA-300 ROKET** | Peluncur roket (8 tabung) | Roket artileri berpemandu satu badan dengan kemudi canard. Salvo beruntun tiap 0,65 detik | 90 kg |
 
-TEL otomatis mengganti rudal di erektor bila tipe yang diperintahkan berbeda (diturunkan lalu diisi ulang).
+TEL otomatis mengganti rudal di erektor bila tipe yang diperintahkan berbeda.
+
+### Lingkungan dunia nyata (cuaca, angin, atmosfer)
+Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, PANAS, DINGIN. HUD menampilkan suhu, tekanan, densitas udara, dan angin permukaan serta angin di ketinggian. Peta taktis menampilkan mawar angin.
+- **Atmosfer**: densitas dihitung dengan hukum gas dari tekanan, suhu, dan kelembapan (suhu virtual, karena udara lembap lebih ringan). Tinggi skala bertambah saat suhu naik. Kecepatan suara mengikuti suhu (*a = √γRT*) dengan *lapse rate* standar sampai tropopause. Pada hari panas, drag lebih kecil dan gelombang ledak sampai lebih cepat.
+- **Angin**: profil logaritmik di lapisan permukaan di atas medan kasar, belokan Ekman di lapisan batas, lalu angin menguat dan berbelok ke kanan di ketinggian.
+- **Turbulensi**: pusaran beku dengan beberapa panjang gelombang yang terbawa angin, sehingga hembusan berbeda di tiap titik. Turbulensi terkuat di dekat tanah. Saat badai ada lonjakan hembusan (faktor hembusan sekitar 1,5), dan siang yang panas memunculkan termal naik.
+- **Pengaruh pada semua benda**:
+  - drag, sudut serang, dan *weathervaning* dihitung terhadap udara, bukan terhadap tanah
+  - rudal jelajah terbang *crab* (hidung menghadap ke arah angin) dan menaikkan ketinggian aman saat turbulensi
+  - bom kecil klaster, booster bekas, dan asap hanyut terbawa angin
+  - hujan badai jatuh miring mengikuti hembusan
+- **Bumi**: gravitasi dihitung dari lintang (rumus gravitasi normal WGS-84, sekitar 7° LS). Gaya Coriolis ikut dihitung dan juga masuk ke prediksi lintasan pemanduan.
+- **Motor padat** peka suhu: pada hari panas daya dorongnya lebih besar dengan waktu bakar lebih singkat, pada malam dingin sebaliknya.
+- **Visual cuaca**: tutupan awan, kabut, dan kekeruhan langit ikut berubah. Langit mendung menyembunyikan bintang dan bulan, dan badai meredupkan matahari.
 
 ### Visual
 - **Langit fisik**: langit Preetham untuk siang, senja dan fajar, peta bintang Bima Sakti asli dengan rotasi sidereal, bulan bertekstur dengan fase, cahaya bulan sebagai cahaya utama di malam hari, dan airglow di cakrawala.
@@ -94,7 +111,9 @@ TEL otomatis mengganti rudal di erektor bila tipe yang diperintahkan berbeda (di
   - Hulu ledak datang: raungan hipersonik saat re-entry, siulan yang berakhir tepat saat tumbukan, dan dentuman sonik ganda.
   - Lainnya: hitung mundur peluncur, suasana angin stereo yang lebar, dan jangkrik di malam hari.
 
-### TEL (truk peluncur)
+### Peluncur
+- **Truk peluncur tabung KJ-1** (6×6): 4 tabung miring 35°. Tutup depan terbuka saat menembak, ada semburan balik, dan isi ulang per tabung.
+- **Peluncur roket RA-1** (6×6): 8 tabung pada dudukan yang bisa berputar, menembak salvo beruntun.
 - Desain orisinal 8x8 dengan kabin terbelah, ruang mesin, spatbor, loker samping, dan kamuflase triplanar.
 - Urutan peluncuran lengkap: dongkrak turun, erector hidrolik 3 tahap menegakkan rudal, meja peluncur, penyalaan, erector turun, lalu isi ulang.
 
@@ -115,6 +134,8 @@ TEL otomatis mengganti rudal di erektor bila tipe yang diperintahkan berbeda (di
 | Gerak kamera bebas | `W A S D`, `Q`/`E` naik turun, `Shift` cepat | Joystick kiri |
 | Arah pandang / zoom | Seret mouse / scroll | Geser / cubit |
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
+| Cuaca | `N` | Chip **CUACA** |
+| Tipe rudal | `R` | Panel **PERSENJATAAN** |
 | Peta | `M` | Tombol peta |
 | Output audio (binaural, stereo, 5.1, 7.1) | Chip **AUDIO** | Chip **AUDIO** |
 | Daftar misi / jeda | `Esc` | Chip **☰ MISI** |
