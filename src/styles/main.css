@@ -496,3 +496,43 @@ body.cine #war-alert { opacity: .9; }
 }
 #battery .row .dead { color: var(--red); }
 #telDots i.dead { background: var(--red) !important; opacity: .5; }
+
+/* ---- cinematic camera: the HUD steps back, a caption sits in the lower letterbox bar */
+#cine-cap { position: fixed; left: 50%; bottom: max(1.6vh, 10px); transform: translateX(-50%); z-index: 6; pointer-events: none;
+    display: none; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+body.cinema #cine-cap { display: flex; }
+#cine-cap .cap { font-size: clamp(9px, 1.05vw, 13px); letter-spacing: .42em; margin-left: .42em; color: rgba(236, 230, 214, .86); opacity: 0; white-space: nowrap; }
+#cine-cap.show .cap { animation: capIn 5.2s ease forwards; }
+#cine-cap .live { font-size: clamp(10px, 1.2vw, 15px); letter-spacing: .3em; margin-left: .3em; color: rgba(255, 236, 200, .92); font-variant-numeric: tabular-nums; }
+@keyframes capIn { 0% { opacity: 0; letter-spacing: .6em; } 18% { opacity: 1; letter-spacing: .42em; } 75% { opacity: 1; } 100% { opacity: 0; } }
+body.cinema #hud-tl, body.cinema #map-panel, body.cinema #hud-tr { opacity: .18; transition: opacity .8s; }
+body.cinema #hud-tl:hover, body.cinema #map-panel:hover, body.cinema #map-panel:focus-within, body.cinema #hud-tr:hover { opacity: 1; }
+body.cinema #telemetry { display: none; }
+@media (hover: none) { body.cinema #map-panel, body.cinema #hud-tr { opacity: .45; } }
+
+/* ---- footage overlays chosen by the director: news broadcast, dashcam, onboard camera */
+#cine-ov { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; font-family: var(--sans); }
+body.cinema #cine-ov { display: block; }
+#cine-ov > div { position: absolute; inset: 0; opacity: 0; }
+body[data-cstyle="news"] #cine-ov .ov-news, body[data-cstyle="dash"] #cine-ov .ov-dash, body[data-cstyle="onboard"] #cine-ov .ov-onb { opacity: 1; }
+body[data-cstyle="news"] #cine-cap, body[data-cstyle="dash"] #cine-cap, body[data-cstyle="onboard"] #cine-cap .cap { visibility: hidden; }
+.ov-news .bug { position: absolute; top: 7%; right: 4%; display: flex; align-items: stretch; font-weight: 800; letter-spacing: .08em; font-size: clamp(10px, 1.3vw, 16px); }
+.ov-news .bug b { background: #c8102e; color: #fff; padding: .25em .55em; }
+.ov-news .bug span { background: rgba(10, 14, 24, .82); color: #fff; padding: .25em .55em; display: flex; align-items: center; gap: .4em; }
+.ov-news .bug span::before { content: ''; width: .5em; height: .5em; border-radius: 50%; background: #ff3b3b; animation: newsDot 1.2s infinite; }
+@keyframes newsDot { 50% { opacity: .2; } }
+.ov-news .lt { position: absolute; left: 4%; right: 4%; bottom: 11%; display: flex; align-items: stretch; font-size: clamp(11px, 1.6vw, 20px); font-weight: 800; }
+.ov-news .lt .tag { background: #c8102e; color: #fff; padding: .45em .8em; letter-spacing: .06em; white-space: nowrap; }
+.ov-news .lt .hl { flex: 1; background: rgba(250, 250, 248, .94); color: #0d1420; padding: .45em .8em; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-news .tick { position: absolute; left: 4%; right: 4%; bottom: calc(11% - 2.1em); height: 1.9em; background: rgba(10, 14, 24, .88); color: #e8edf5; overflow: hidden; font-size: clamp(9px, 1.15vw, 14px); display: flex; align-items: center; }
+.ov-news .tk-in { white-space: nowrap; padding-left: 100%; animation: ticker 32s linear infinite; letter-spacing: .05em; }
+@keyframes ticker { to { transform: translateX(-100%); } }
+.ov-dash { font-family: var(--mono); color: rgba(255, 255, 255, .9); font-size: clamp(10px, 1.25vw, 15px); text-shadow: 0 0 2px #000, 0 0 6px #000; letter-spacing: .06em; }
+.ov-dash .rec { position: absolute; top: 5%; left: 4%; color: #ff4040; animation: newsDot 1s steps(1) infinite; }
+.ov-dash .ts { position: absolute; bottom: 5%; left: 4%; }
+.ov-dash .spd { position: absolute; bottom: 5%; right: 4%; }
+.ov-dash .mk { position: absolute; top: 5%; right: 4%; opacity: .8; }
+.ov-onb { font-family: var(--mono); color: rgba(220, 255, 220, .9); font-size: clamp(10px, 1.2vw, 14px); letter-spacing: .12em; text-shadow: 0 0 4px #000; }
+.ov-onb .cam { position: absolute; top: 6%; left: 5%; }
+.ov-onb .alt { position: absolute; top: 6%; right: 5%; text-align: right; white-space: pre; }
+.ov-onb .cross { position: absolute; left: 50%; top: 50%; width: 5vmin; height: 5vmin; transform: translate(-50%, -50%); border: 1px solid rgba(220, 255, 220, .5); border-radius: 50%; }

@@ -203,7 +203,7 @@ Semua angka di sini dibuat untuk keseimbangan permainan, bukan data sistem sungg
 | Pilih sasaran | Klik peta taktis | Ketuk bilah peta, lalu ketuk sasaran |
 | Tembak | `F` / `Spasi` / tombol **TEMBAK** | Tombol **TEMBAK** |
 | Jumlah rudal | Tombol `−` / `+` | Tombol `−` / `+` |
-| Mode kamera | `C`, atau `1` Bebas · `2` Ikuti · `3` TEL · `4` Sasaran · `5`/`V` FPV | Chip **KAM** |
+| Mode kamera | `C`, atau `1` Bebas · `2` Ikuti · `3` TEL · `4` Sasaran · `5`/`V` FPV · `7` Sinematik | Chip **KAM** |
 | Gerak kamera bebas | `W A S D`, `Q`/`E` naik turun, `Shift` cepat | Joystick kiri |
 | Arah pandang / zoom | Seret mouse / scroll | Geser / cubit |
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
@@ -218,6 +218,15 @@ Semua angka di sini dibuat untuk keseimbangan permainan, bukan data sistem sungg
 Kamera **FPV** (orang pertama) menempel pada rudal: kamera badan yang menghadap ke belakang saat fase dorong (seperti rekaman onboard peluncuran nyata), lalu kamera hidung pada hulu ledak setelah pemisahan, lengkap dengan kilau plasma saat re-entry dan layar **SINYAL HILANG** saat tumbukan. Sebelum peluncuran, kamera ini menampilkan rudal yang masih berdiri di peluncur.
 
 Kamera **IKUTI** bekerja seperti siaran langsung: kamera darat di belakang baterai saat penyalaan, kamera kejar di samping jejak saat boost, lalu pengamat darat di dekat sasaran saat hulu ledak turun.
+
+Kamera **SINEMATIK** (`7`) adalah sutradara otomatis. Kamu bermain seperti biasa, dan ia memilih sendiri shot, lensa, potongan, dan luncuran kameranya (`src/ui/director.js`):
+
+- **Babak cerita** (yang paling mendesak menang): ledakan → detik-detik sebelum jatuh → peluncuran → terbang → asap sesudahnya → peluncur bersiap → siaga.
+- **Sekitar 25 shot**: kamera rendah mendorong pelan, crane, lensa tele dari jauh, close-up detail, orbit, kamera di samping rudal, kamera menunggu di depan jalur, kamera darat menatap jejak yang datang, ledakan dari 1 km (kilatan dulu, suara menyusul), dan asap dari jauh.
+- **Tempo**: tiap shot 4–7 detik. Shot berdekatan disambung luncuran halus 1,8 detik; momen kunci (penyalaan, ledakan, detik terakhir) selalu potongan keras. Kamera menghindari kendaraan yang menghalangi.
+- **Gaya rekaman**: film (layar lebar 2.39:1, grading dingin-hangat, grain), kamera tangan yang goyang, **siaran berita** (KBN LANGSUNG, judul, teks berjalan, lensa sangat panjang), **dashcam** (mobil yang lewat, lensa lebar murahan, REC dan jam), dan **kamera onboard** (menghadap belakang saat dorong, hidung saat menukik).
+- **Momen sunyi**: menjelang jatuh, gambar menjadi hitam-putih, suara dunia meredup, hitungan mundur muncul, dan detak jantung terdengar. Saat ledakan ada gerak lambat sebentar, lalu dentuman dan *braam* tiba bersama suara ledakan.
+- **Musik**: dengung rendah yang tegangannya mengikuti cerita, *riser* menjelang jatuh, desir halus saat kamera meluncur.
 
 ## Menjalankan
 

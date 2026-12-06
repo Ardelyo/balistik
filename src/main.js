@@ -6,7 +6,7 @@ import { SkySystem } from './engine/sky.js';
 import { Terrain } from './engine/terrain.js';
 import { Post } from './engine/post.js';
 import { LightPool } from './engine/lightPool.js';
-import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, startBuzz, playFireOrder, playCountdownPip, setAmbient, playSiren, playThreatBeep, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, startBuzz, playFireOrder, playCountdownPip, setAmbient, playSiren, playThreatBeep, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels, setCineDuck, setCineScore, cineCue } from './engine/audio.js';
 import { initParticles, updateParticles, FX } from './game/particles.js';
 import { MissileManager } from './game/arsenal.js';
 import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/missileTypes.js';
@@ -321,7 +321,7 @@ function buildWorld() {
         playCountdownPip(base.x, base.y + 2, base.z, true);
         state.fired++;
         state.track = m;
-        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && W.rig.mode !== 'PLAYER' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
+        if (W.rig.mode !== 'FOLLOW' && W.rig.mode !== 'FPV' && W.rig.mode !== 'PLAYER' && W.rig.mode !== 'CINE' && state.fired === 1) { W.rig.setMode('FOLLOW'); syncCamLabel(); }
     };
     const rig = new CameraRig(camera, canvas);
     const post = new Post(renderer, scene, camera, Q);
@@ -464,7 +464,15 @@ function spawnPlayer(post) {
     W.rig.yaw = r.yaw; W.rig.pitch = 0;
     toast(`PEMAIN · ${POSTS[post]}`);
 }
-function syncCamLabel() { $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN', PLAYER: 'PEMAIN' })[W.rig.mode]; }
+function syncCamLabel() {
+    $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN', PLAYER: 'PEMAIN', CINE: 'SINEMATIK' })[W.rig.mode];
+    const on = W.rig.mode === 'CINE';
+    if (on !== document.body.classList.contains('cinema')) {
+        document.body.classList.toggle('cinema', on);
+        if (on) toast('SINEMATIK · SUTRADARA OTOMATIS · 7');
+        else { setCineDuck(1); setCineScore(false); delete document.body.dataset.cstyle; }
+    }
+}
 
 function pickTarget(x, z) {
     playUIClick(1800);
@@ -634,6 +642,7 @@ function bindUI() {
         if (e.code === 'Digit3') { W.rig.setMode('TEL'); syncCamLabel(); }
         if (e.code === 'Digit4') { W.rig.setMode('TARGET'); syncCamLabel(); }
         if (e.code === 'Digit6' || e.code === 'KeyP') { W.rig.setMode('PLAYER'); syncCamLabel(); }
+        if (e.code === 'Digit7') { W.rig.setMode(W.rig.mode === 'CINE' ? 'FOLLOW' : 'CINE'); syncCamLabel(); }
         if (W.rig.mode === 'PLAYER') {
             if (e.code === 'KeyB') { W.player.thirdPerson = !W.player.thirdPerson; toast(W.player.thirdPerson ? 'KAMERA · ORANG KETIGA' : 'KAMERA · ORANG PERTAMA'); }
             if (e.code === 'KeyX') { W.player.knock(new THREE.Vector3(Math.sin(W.rig.yaw) * 3, 2, Math.cos(W.rig.yaw) * 3)); }
@@ -659,7 +668,7 @@ function updateHUD(force) {
     }).join('');
     if ($('battery').innerHTML !== bh) $('battery').innerHTML = bh;
     W.weapons.update(W.battery);
-    document.body.classList.toggle('cine', (W.missiles.flying.length > 0 || W.nukes.active > 0) && (W.rig.mode === 'FOLLOW' || W.rig.mode === 'FPV' || W.rig.mode === 'TARGET'));
+    document.body.classList.toggle('cine', W.rig.mode === 'CINE' || ((W.missiles.flying.length > 0 || W.nukes.active > 0) && (W.rig.mode === 'FOLLOW' || W.rig.mode === 'FPV' || W.rig.mode === 'TARGET')));
     const wtxt = `${ENV.w.name} · ${ENV.w.T}°C · ${ENV.w.p} hPa · ρ ${(ENV.rhoRatio * 1.225).toFixed(3)}`;
     if ($('wxLbl').textContent !== wtxt) $('wxLbl').textContent = wtxt;
     const [s0, d0] = windText(10), [s1, d1] = windText(700);
@@ -894,7 +903,44 @@ function bindMissionUI() {
 const timer = new THREE.Timer();
 const env = { sunDir: new THREE.Vector3(), sunStrength: 1, skyCol: new THREE.Color(), gndCol: new THREE.Color(), moonDir: new THREE.Vector3(), moonCol: new THREE.Color() };
 
-const _fx = { fpv: 0, lost: 0, heat: 0 };
+const _fx = { fpv: 0, lost: 0, heat: 0, cine: 0, mono: 0, fade: 0, bars: 0, news: 0, dash: 0 };
+// cinematic camera: caption under the letterbox and the audio duck it asks for
+let _capTxt = null, _capLive = null;
+function cineFrame() {
+    const D = W.rig.director;
+    setCineDuck(D.fx.duck);
+    setCineScore(!state.paused, D.score.tension, D.score.riser);
+    while (D.events.length) { const e = D.events.shift(); cineCue(e.n, e.d); }
+    if (document.body.dataset.cstyle !== D.style) document.body.dataset.cstyle = D.style;
+    const ov = $('cine-ov');
+    if (ov) {
+        const sh = D.cur, subj = sh && sh.subj || {};
+        if (D.style === 'news') {
+            const hl = ov.querySelector('.hl'); if (hl.textContent !== D.headline) hl.textContent = D.headline;
+        } else if (D.style === 'dash') {
+            const s = Math.floor(state.elapsed), hh = String(14 + Math.floor(s / 3600) % 10).padStart(2, '0');
+            ov.querySelector('.ts').textContent = `2026/12/06  ${hh}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+            ov.querySelector('.spd').textContent = `${Math.round((subj._speed || 15) * 3.6)} KM/H`;
+        } else if (D.style === 'onboard' && subj.m) {
+            const m = subj.m, agl = Math.max(0, m.pos.y - gnd(m.pos.x, m.pos.z));
+            ov.querySelector('.alt').textContent = `ALT ${Math.round(agl)} M
+SPD ${Math.round(m.vel ? m.vel.length() : 0)} M/S
+${m.phase || ''}`;
+        }
+    }
+    const el = $('cine-cap');
+    if (!el) return;
+    if (D.capFresh) {
+        D.capFresh = false;
+        if (D.caption !== _capTxt) {
+            _capTxt = D.caption;
+            el.querySelector('.cap').textContent = D.caption;
+            el.classList.remove('show'); void el.offsetWidth; if (D.caption) el.classList.add('show');
+        }
+    }
+    const live = D.liveCaption || '';
+    if (live !== _capLive) { _capLive = live; el.querySelector('.live').textContent = live; }
+}
 function postFx() {
     const f = W.rig.fpv;
     // onboard body camera stares into the plume and the lit ground cloud at liftoff: stop the
@@ -906,6 +952,12 @@ function postFx() {
     }
     if (W.sky.exposure) renderer.toneMappingExposure = W.sky.exposure * ek;
     _fx.fpv = f.active ? 1 : 0; _fx.lost = f.active ? f.lost : 0; _fx.heat = f.active ? f.heat : 0;
+    const cineOn = W.rig.mode === 'CINE', D = W.rig.director.fx;
+    const st = cineOn ? W.rig.director.style : '';
+    const filmic = st === 'film' || st === 'hand';
+    _fx.cine = filmic ? 1 : 0; _fx.mono = cineOn ? D.mono : 0; _fx.fade = cineOn ? D.fade : 0; _fx.bars = filmic ? D.bars : 0;
+    _fx.news = st === 'news' ? 1 : 0; _fx.dash = st === 'dash' ? 1 : 0;
+    if (st === 'onboard') { _fx.fpv = 0.85; }
     return _fx;
 }
 
@@ -913,7 +965,9 @@ function loop() {
     requestAnimationFrame(loop);
     const rawDt = timer.update().getDelta();
     if (state.paused) return;
-    simulate(Math.min(rawDt, 1 / 20));
+    // the director's slow motion at a detonation
+    const slow = W.rig.mode === 'CINE' ? W.rig.director.fx.slow : 1;
+    simulate(Math.min(rawDt, 1 / 20) * slow);
     W.post.render(Math.min(rawDt, 1 / 20), state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness, postFx());
     W.adapt.update(rawDt * 1000);
 }
@@ -1013,7 +1067,10 @@ function simulate(dt) {
         batteryCenter: W.batteryCenter, target: state.target, lastImpact: state.lastImpact,
         trackMissile: state.track && state.track.alive ? state.track : null,
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
+        tels: W.battery.tels, war: state.war, interceptors: state.war && state.war.defense ? state.war.defense.rounds : null,
+        targetName: state.targetName,
     });
+    if (W.rig.mode === 'CINE') cineFrame();
     updateListener(camera);
 
     env.sunDir.copy(W.sky.sunDir);
