@@ -89,7 +89,9 @@ class Replay {
         // keep the camera with the picture, so the point of impact can be found on it later
         const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
         createImageBitmap(canvas, { resizeWidth: 640, resizeHeight: Math.round(640 * canvas.height / canvas.width), resizeQuality: 'low' })
-            .then(b => { this.frames.push({ t, b, vp, src }); while (this.frames.length && t - this.frames[0].t > 12) this.frames.shift().b.close?.(); })
+            .then(b => { this.frames.push({ t, b, vp, src }); // keep the last 12 s, and the seconds around the detonation (the field can stay on for a while)
+                const K = this.keep;
+                this.frames = this.frames.filter(f => { const ok = t - f.t <= 12 || (K != null && f.t > K - 4.5 && f.t < K + 7); if (!ok) f.b.close?.(); return ok; }); })
             .catch(() => { }).finally(() => { this.busy = false; });
     }
     // play the frames around time tc at 0.5×, circling point p from the moment it is hit
@@ -423,8 +425,9 @@ export class Newsroom {
         this.figures.attach(c, { pants: 0x24262c, skin: 0xc8986f, hairCol: 0x15110e, lapel: false, earpiece: g.key.length % 2 === 0, ...g.outfit });
     }
     // the reporter stands somewhere safe, with a clear view of the place behind him
-    placeReporter(focus, from) {
+    placeReporter(focus, from, at) {
         const r = this.staff.reporter; if (!r) return null;
+        if (at) return this._putReporter(r, focus, { x: at.x, z: at.z });
         const dir = new THREE.Vector3().subVectors(from || new THREE.Vector3(0, 0, 400), focus).setY(0);
         if (dir.lengthSq() < 1) dir.set(0, 0, 1); dir.normalize();
         let best = null, bs = -1e9;
@@ -438,6 +441,9 @@ export class Newsroom {
             const sc = clear * 10 - Math.abs(a) * 5 + Math.random() * 3;
             if (sc > bs) { bs = sc; best = { x, z }; }
         }
+        return this._putReporter(r, focus, best);
+    }
+    _putReporter(r, focus, best) {
         r.pos.set(best.x, gnd(best.x, best.z), best.z); r.fixY = r.pos.y; r.hidden = false;
         const d = new THREE.Vector3(focus.x - best.x, 0, focus.z - best.z).normalize();
         // he faces the camera, his back to the action

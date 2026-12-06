@@ -56,6 +56,8 @@ export const FEED_LABEL = {
     heli: 'HELIKOPTER KBN',
     rep: 'KAMERA KBN · LAPORAN LANGSUNG',
     shoulder: 'KAMERA KBN · LANGSUNG',
+    road: 'KAMERA KBN · JALAN MENUJU LOKASI',
+    scene: 'KAMERA KBN · GARIS POLISI',
 };
 
 export class NewsCrew {
@@ -122,6 +124,18 @@ export class NewsCrew {
                 const want = h.clone().addScaledVector(sd, 0.55).addScaledVector(d, 2.0); want.y = h.y - 0.02;
                 return { pos, want, fixedFov: 40, lag: 6, zoomRate: 3, hand: 0.0022 };
             }
+            case 'road': {
+                // a crew at the roadside, long lens on a unit racing to the scene
+                const R = this.roadCam; if (!R || !R.v || R.v.wrecked) return null;
+                const want = R.v.pos.clone(); want.y += 1.3;
+                return { pos: R.pos, want, width: 16 + R.v.L * 1.4, lag: 3.2, zoomRate: 1.4, hand: 0.0016 };
+            }
+            case 'scene': {
+                // the crew at the police line: the responders at work, the smoke behind them
+                const S = this.sceneCam; if (!S) return null;
+                const want = S.c.clone(); want.y += 3 + Math.min(40, since * 0.4);
+                return { pos: S.pos, want, width: 110, lag: 1.2, zoomRate: 1, hand: 0.002 };
+            }
             case 'shoulder': {
                 const r = this.reporter; if (!r) return null;
                 const d = _b.copy(P).sub(r.pos).setY(0).normalize().clone(), sd = V(-d.z, 0, d.x);
@@ -139,10 +153,22 @@ export class NewsCrew {
         if (name === 'base') return !!(this.base && this.launchM && this.launchM.alive && ctx.t - ctx.launchT < 14);
         if (name === 'rep' || name === 'shoulder') return !!this.reporter;
         if (name === 'tele') return !!this.tele;
+        if (name === 'road') return ctx.since > 3 && !!this._roadV(ctx);
+        if (name === 'scene') return ctx.since > 12 && !!this._cop(ctx);
         return true;
     }
+    _roadV(ctx) {
+        const R = ctx.response; if (!R) return null;
+        let best = null, bd = 2600;
+        for (const v of R.list) { if (v.civil || !v.moving || v.wrecked || !v.sirens && v.kind !== 'army' && v.kind !== 'bus') continue; const d = v.pos.distanceTo(this.P); if (d > 90 && d < bd) { bd = d; best = v; } }
+        return best;
+    }
+    _cop(ctx) {
+        const R = ctx.response, I = R && R.latest(); if (!I || I.p.distanceTo(this.P) > 400) return null;
+        return I.units.find(v => v.kind === 'police' && v.onScene && !v.wrecked) || null;
+    }
     _next(ctx) {
-        const order = ctx.since < 30 ? ['rep', 'heli', 'tele', 'shoulder', 'heli', 'rep'] : ['rep', 'tele', 'heli', 'shoulder', 'tele'];
+        const order = ctx.since < 99 ? ['rep', 'heli', 'road', 'tele', 'scene', 'shoulder', 'road', 'heli', 'scene'] : ['rep', 'tele', 'heli', 'shoulder', 'tele'];
         for (let k = 0; k < order.length; k++) {
             const n = order[(this.seq + k) % order.length];
             if (n !== this.feed && this._ok(n, ctx)) { this.seq = (this.seq + k + 1) % order.length; return n; }
@@ -151,6 +177,18 @@ export class NewsCrew {
     }
     _cut(name, ctx) {
         this.feed = name; this.feedT = 0; this.cutFlag = true;
+        if (name === 'road') {
+            const v = this._roadV(ctx); const h = V(Math.sin(v.yaw), 0, Math.cos(v.yaw)), sd = V(-h.z, 0, h.x);
+            const p = v.pos.clone().addScaledVector(h, 60 + v.v * 2).addScaledVector(sd, 11); p.y = gnd(p.x, p.z) + 1.7;
+            this.roadCam = { v, pos: p }; this.ops.road = null;
+        }
+        if (name === 'scene') {
+            const cop = this._cop(ctx), I = ctx.response.latest();
+            const d = cop.pos.clone().sub(I.p).setY(0).normalize();
+            const p = cop.pos.clone().addScaledVector(d, 9).add(V(-d.z * 3, 0, d.x * 3)); p.y = gnd(p.x, p.z) + 1.7;
+            const c = I.p.clone().lerp(cop.pos, 0.55); c.y = gnd(c.x, c.z);
+            this.sceneCam = { pos: p, c }; this.ops.scene = null;
+        }
         this.dur = name === 'rep' ? rnd(7, 9.5) : name === 'base' ? rnd(6, 8) : rnd(5, 7.5);
         const f = this._feed(name, ctx);
         if (f && !this.ops[name]) this.ops[name] = { look: f.want.clone(), fov: f.fixedFov || fovFor(f.width * 2, f.pos.distanceTo(f.want)) };
@@ -204,7 +242,7 @@ export class NewsCrew {
         if (f.gyro) cam.rotateZ(Math.sin(k * 0.3) * 0.004);
         // what the producer shows as the source
         const d = this.feed === 'heli' ? 0 : f.pos.distanceTo(this.P);
-        this.label = this.feed === 'heli' ? FEED_LABEL.heli : this.feed === 'rep' || this.feed === 'shoulder' ? FEED_LABEL[this.feed] : `${FEED_LABEL[this.feed]} · ${kmText(d)} DARI LOKASI`;
+        this.label = this.feed === 'heli' ? FEED_LABEL.heli : this.feed === 'rep' || this.feed === 'shoulder' || this.feed === 'scene' ? FEED_LABEL[this.feed] : `${FEED_LABEL[this.feed]} · ${kmText(d)} DARI LOKASI`;
         if (this.feed === 'base') this.label = `${FEED_LABEL.base} · ${kmText(f.pos.distanceTo(this.L))}`;
         return o;
     }

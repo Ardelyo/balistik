@@ -146,6 +146,7 @@
         <!-- KBN live news channel (camera BERITA): broadcast graphics -->
         <div id="kbn" aria-hidden="true">
             <canvas id="kbn-replay" width="1280" height="720"></canvas>
+            <canvas id="kbn-gfx" width="1280" height="720"></canvas>
             <div class="k-callframe"><span class="k-calltag"><i></i>SAMBUNGAN VIDEO</span><span class="k-callq">▂▄▆ HD</span></div>
             <div class="k-bug"><b>KBN</b><span>BERITA<br>NUSANTARA</span></div>
             <div class="k-tr">
@@ -267,5 +268,16 @@
     </div>
 
     <script type="module" src="/src/main.js"></script>
+    <div id="aid" aria-label="Kirim bantuan">
+        <b>KIRIM BANTUAN KE LOKASI</b>
+        <div class="aid-row">
+            <button data-k="ambulance">AMBULANS<span class="aid-n"></span></button>
+            <button data-k="police">POLISI<span class="aid-n"></span></button>
+            <button data-k="damkar">DAMKAR<span class="aid-n"></span></button>
+            <button data-k="sar">TIM SAR<span class="aid-n"></span></button>
+            <button data-k="army">TNI<span class="aid-n"></span></button>
+            <button data-k="bus">BUS EVAKUASI<span class="aid-n"></span></button>
+        </div>
+    </div>
 </body>
 </html>

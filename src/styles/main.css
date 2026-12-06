@@ -718,3 +718,25 @@ body.kbn-sting .k-lt, body.kbn-sting .k-cc { opacity: 0; }
   .k-cc { max-width: 90%; font-size: 1em; bottom: calc(4% + 2.1em + 7.6em); }
   .k-tclk { display: none; }
 }
+
+/* KBN data boards: full screen while someone quotes the figures */
+#kbn-gfx { inset: 0; width: 100%; height: 100%; object-fit: contain; background: #060f26; display: none; }
+body.kbn-gfx #kbn-gfx { display: block; }
+#kbn-gfx.in { animation: kgfx-in .45s cubic-bezier(.2,.8,.2,1); }
+@keyframes kgfx-in { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0 0 0 0); } }
+body.kbn-gfx #kbn .k-src, body.kbn-gfx #kbn .k-callframe { display: none; }
+/* KIRIM BANTUAN: extra units for the latest incident */
+#aid { position: fixed; left: 12px; bottom: 16px; display: none; flex-direction: column; gap: 6px; z-index: 30; font-family: Bahnschrift, 'Roboto Condensed', Arial, sans-serif; }
+body.has-incident #aid { display: flex; }
+#aid > b { color: #fff; font-size: 12px; letter-spacing: .08em; background: rgba(11,27,61,.85); padding: 6px 10px; border-left: 4px solid #d71920; }
+#aid .aid-row { display: flex; flex-wrap: wrap; gap: 6px; max-width: 260px; justify-content: flex-start; }
+#aid button { min-height: 40px; min-width: 76px; padding: 6px 10px; border: 0; border-radius: 4px; color: #fff; font: 700 12px/1.1 inherit; letter-spacing: .04em; cursor: pointer; background: #24324f; }
+#aid button[data-k="ambulance"] { background: #c8102e; } #aid button[data-k="police"] { background: #1c2c5a; } #aid button[data-k="damkar"] { background: #a8121a; }
+#aid button[data-k="sar"] { background: #d4561a; } #aid button[data-k="army"] { background: #4b5320; } #aid button[data-k="bus"] { background: #1d4f91; }
+#aid button:active { transform: scale(.96); }
+#aid .aid-n { display: block; font-size: 10px; font-weight: 500; opacity: .8; margin-top: 2px; }
+body.cinema[data-cstyle="kbn"] #aid { display: none; }
+@media (max-width: 700px) { #aid { bottom: auto; top: 64px; left: 6px; } #aid .aid-row { max-width: 220px; } #aid button { min-width: 64px; min-height: 44px; } }
+/* during a data board: no lower third over the figures, captions just above the ticker */
+body.kbn-gfx #kbn .k-lt { opacity: 0; }
+body.kbn-gfx #kbn .k-cc { bottom: calc(4% + 2.6em); }

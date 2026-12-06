@@ -16,6 +16,7 @@ import { Submunitions } from './game/submunitions.js';
 import { Player, J as SKEL } from './game/player.js';
 import { Civilians } from './game/civilians.js';
 import { Newsroom } from './ui/newsroom.js';
+import { Response } from './game/response.js';
 import { WeaponPanel } from './ui/weaponPanel.js';
 import { Battery, scatterTargets } from './game/launcher.js';
 import { Debris } from './game/debris.js';
@@ -348,9 +349,10 @@ function buildWorld() {
     // residents feel every detonation (panic now; the shock itself arrives through the air-flow field)
     for (const k of ['detonate', 'buried', 'thermobaric']) {
         const f = explosions[k].bind(explosions);
-        explosions[k] = (p, ...a) => { const r = f(p, ...a); const o = a.find(x => x && typeof x === 'object' && x.W) || {}; W.civ.onBlast(p, clamp(Math.cbrt((o.W || 200) / 200), 0.6, 3)); return r; };
+        explosions[k] = (p, ...a) => { const r = f(p, ...a); const o = a.find(x => x && typeof x === 'object' && x.W) || {}; const pw = clamp(Math.cbrt((o.W || 200) / 200), 0.6, 3); W.civ.onBlast(p, pw); const ok = a.find(x => x && typeof x === 'object' && !x.isVector3) || {}; if (ok.kind !== 'booster' && ok.kind !== 'bomblet' && (o.W || 200) > 60) W.response.onBlast(p, pw); return r; };
     }
-    { const f = nukes.detonate.bind(nukes); nukes.detonate = (p, kt, ...a) => { const r = f(p, kt, ...a); W.civ.onBlast(p, 12); return r; }; }
+    { const f = nukes.detonate.bind(nukes); nukes.detonate = (p, kt, ...a) => { const r = f(p, kt, ...a); W.civ.onBlast(p, 12); W.response.onBlast(p, 12); return r; }; }
+    W.response = new Response(scene, targets, W.civ, { low: Q.name === 'low' });
     W.civ.populate();
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
@@ -1006,6 +1008,11 @@ function kbnFrame() {
     B.toggle('kbn-replay', D.mode === 'REPLAY' && !!D.replayPlaying);
     B.toggle('kbn-field', D.mode === 'FIELD');
     B.toggle('kbn-breaking', D.flag === 'BERITA TERKINI');
+    // data boards: full screen over the programme, or on the studio wall
+    const gOn = !!D.gfxOn;
+    if (gOn) D.gfx.draw(state.elapsed, D.gfxFull ? $('kbn-gfx') : null);
+    if (_kbn.gfx !== (D.gfxFull ? D.gfxOn.type + D.gfxOn.t0 : '')) { _kbn.gfx = D.gfxFull ? D.gfxOn.type + D.gfxOn.t0 : ''; const el = $('kbn-gfx'); el.classList.remove('in'); if (D.gfxFull) { void el.offsetWidth; el.classList.add('in'); } }
+    B.toggle('kbn-gfx', D.gfxFull);
     const q = (s) => root.querySelector(s);
     // clock from the in-game time of day
     const tod = ((state.time ?? 0.5) * 24 + 24) % 24;
@@ -1037,9 +1044,13 @@ function kbnFrame() {
     // ticker: live figures, refreshed every few seconds
     if (state.elapsed - _kbnTick > 6) {
         _kbnTick = state.elapsed;
-        const S = W.civ.stats, items = [];
+        const S = W.civ.stats, R = W.response, RS = R.stats, sc = R.sceneCount(), items = [];
         if (S.dead > 0) items.push(`KORBAN: ${S.dead} WARGA MENINGGAL DUNIA, ${S.hurt} LUKA-LUKA (DATA SEMENTARA)`);
-        if (S.fled > 0) items.push(`SEDIKITNYA ${(S.fled * 37).toLocaleString('id-ID')} WARGA MENGUNGSI KE POSKO DI WILAYAH SELATAN`);
+        const evac = (RS.evac || 0) + S.fled * 23;
+        if (evac > 0) items.push(`SEDIKITNYA ${evac.toLocaleString('id-ID')} WARGA MENGUNGSI KE POSKO PENGUNGSIAN SELATAN, ${RS.bus} BUS EVAKUASI DIKERAHKAN`);
+        if (sc.total > 0) items.push(`DI LOKASI: ${sc.ambulance} AMBULANS, ${sc.police} MOBIL POLISI, ${sc.damkar} DAMKAR, ${sc.sar} TIM SAR, ${sc.army} KENDARAAN TNI`);
+        if (RS.toHosp > 0) items.push(`RSUD UTARA TERIMA ${RS.toHosp} PASIEN, WARGA DIMINTA DONOR DARAH GOLONGAN O`);
+        if (RS.blocks > 0) items.push(`${RS.blocks} RUAS JALAN MENUJU LOKASI DITUTUP POLISI, HANYA PETUGAS YANG BOLEH MELINTAS`);
         if (state.impacts) items.push(`${state.impacts} LEDAKAN TERCATAT HARI INI`);
         items.push('BMKG: ANGIN DARI BARAT LAUT 12 KM/JAM, JARAK PANDANG 8 KM', 'WARGA DIMINTA MENJAUHI AREA TERBUKA SAAT SIRENE BERBUNYI',
             'PENERBANGAN SIPIL JALUR UTARA DIALIHKAN SEMENTARA', 'POSKO INFORMASI KELUARGA: HUBUNGI 112', 'IHSG DITUTUP MELEMAH 1,8%  ·  RUPIAH 16.420 PER DOLAR AS',
@@ -1078,7 +1089,8 @@ function postFx() {
 function renderFrame(dt, rawDt) {
     const NW = W.rig.mode === 'NEWS' && W.news ? W.news : null, desk = W.rig.desk;
     // the studio's video wall shows a live picture of the battlefield
-    if (NW && desk.wallOn) NW.renderWall(renderer, scene, desk.wallPose);
+    if (NW) { const m = desk.wallGfx ? desk.gfx.tex : NW.wallRT.texture; if (NW.wall.material.map !== m) { NW.wall.material.map = m; NW.wall.material.needsUpdate = true; } }
+    if (NW && desk.wallOn && !desk.wallGfx) NW.renderWall(renderer, scene, desk.wallPose);
     W.post.render(dt, state.elapsed, clamp(W.rig.shake, 0, 1), W.sky.nightness, postFx());
     // the channel keeps what it broadcast from the field, so it can run the detonation again
     if (NW && desk.mode === 'FIELD') NW.replay.capture(renderer.domElement, state.elapsed, rawDt, camera, desk.src);
@@ -1086,6 +1098,23 @@ function renderFrame(dt, rawDt) {
     if (rcv) { const on = !!(NW && desk.replayPlaying); if (on) NW.replay.draw(rcv); document.body.classList.toggle('replaying', on); }
 }
 let _cctvAcc = 0;
+// KIRIM BANTUAN: the player sends extra units to the latest incident
+let _aidT = -9;
+const AID_NAME = { ambulance: 'AMBULANS', police: 'MOBIL POLISI', damkar: 'MOBIL DAMKAR', sar: 'TIM SAR', army: 'TRUK TNI', bus: 'BUS EVAKUASI' };
+document.getElementById('aid')?.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-k]'); if (!b || !W || !W.response) return;
+    const k = b.dataset.k;
+    if (W.response.dispatch(k)) toast(`${AID_NAME[k]} DIBERANGKATKAN KE ${W.response.latest().name}`);
+    else toast('BELUM ADA LOKASI YANG PERLU BANTUAN');
+});
+function aidPanel(t) {
+    const I = W.response.latest(), on = !!I && t - I.t < 420 && state.inGame;
+    document.body.classList.toggle('has-incident', on);
+    if (!on || t - _aidT < 1) return;
+    _aidT = t;
+    const c = W.response.sceneCount();
+    for (const b of document.querySelectorAll('#aid button[data-k]')) { const n = c[b.dataset.k] || 0; b.querySelector('.aid-n').textContent = `${n} di lokasi`; }
+}
 function loop() {
     requestAnimationFrame(loop);
     const rawDt = timer.update().getDelta();
@@ -1195,8 +1224,10 @@ function simulate(dt) {
     for (const m of W.missiles.list) {
         if (!m.alive || m._civWarned || !m.target || !m.vel || m.vel.y > -5 || m.phase === 'BOOST') continue;
         const sp = m.vel.length(); if (sp < 1 || m.pos.distanceTo(m.target) / sp > 7) continue;
-        m._civWarned = true; W.civ.warn(m.target, 650);
+        m._civWarned = true; W.civ.warn(m.target, 650); W.response.warn(m.target);
     }
+    W.response.update(dt, t);
+    aidPanel(t);
     W.civ.update(dt, t, camera);
     W.player.update(dt, t, { keys: inPl ? W.rig.keys : null, move: inPl ? W.rig.move : null, yaw: inPl ? W.rig.yaw : W.player.yaw, pitch: inPl ? W.rig.pitch : 0, fp: inPl && !W.player.thirdPerson });
     document.body.classList.toggle('pl-on', inPl);
@@ -1206,7 +1237,7 @@ function simulate(dt) {
         trackMissile: state.track && state.track.alive ? state.track : null,
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
         tels: W.battery.tels, war: state.war, interceptors: state.war && state.war.defense ? state.war.defense.rounds : null,
-        targetName: state.targetName, structures: W.targets.structures, civ: W.civ, civJ: SKEL,
+        targetName: state.targetName, structures: W.targets.structures, civ: W.civ, civJ: SKEL, response: W.response,
         news: W.rig.mode === 'NEWS' && !W.news ? (W.news = new Newsroom(scene, W.civ)) : W.news, tod: state.time,
     });
     W.dashcar.update(activeView(), camera, W.rig.mode === 'CINE' || W.rig.mode === 'NEWS');

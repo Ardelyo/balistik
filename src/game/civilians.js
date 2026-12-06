@@ -16,7 +16,8 @@ import { J, NJ, MASS, DRAG, RAD, LINKS, MINS, REST, LEN, poseInto, ik, basis } f
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const STEP = 1 / 120;
-const MAX = 120;
+const MAX = 170;          // instance capacity: residents + studio cast + responders on foot
+const POP = 120;
 const _a = V(), _b = V(), _c = V(), _d = V(), _p = V(), _s = V(1, 1, 1), _y = V(0, 1, 0), _wa = { x: 0, y: 0, z: 0 }, _wb = { x: 0, y: 0, z: 0 };
 const _FACE_OFS = new THREE.Matrix4().makeTranslation(0, -0.03, 0).scale(new THREE.Vector3(1.1, 1.1, 1.1));
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _col = new THREE.Color();
@@ -98,7 +99,7 @@ export class Civilians {
         for (const c of this.targets.compounds) {
             if (!c.civilian) continue;
             const bs = c.structures.filter(s => s.alive);
-            const n = Math.min(MAX - this.list.length, Math.round(bs.length * (c.own ? 2.0 : 2.4)));
+            const n = Math.min(POP - this.list.length, Math.round(bs.length * (c.own ? 2.0 : 2.4)));
             for (let i = 0; i < n; i++) {
                 const b = bs[i % bs.length];
                 const ang = rand(0, Math.PI * 2), r = Math.max(b.size.x, b.size.z) * 0.5 + rand(1.5, 6);
@@ -137,7 +138,7 @@ export class Civilians {
     onBlast(p, power = 1) {
         this.blasts.push({ p: p.clone(), t: this.t, power });
         for (const c of this.list) {
-            if (c.studio || c.state === 'RAGDOLL' || c.state === 'DEAD' || c.state === 'DOWN') continue;
+            if (c.studio || c.gone || c.state === 'RAGDOLL' || c.state === 'DEAD' || c.state === 'DOWN') continue;
             const d = c.pos.distanceTo(p);
             if (d < 1400 * Math.sqrt(power)) this._panic(c, p, d);
         }
@@ -150,7 +151,8 @@ export class Civilians {
         }
     }
     _panic(c, p, d) {
-        if (c.script) return;
+        if (c.script || c.gone) return;
+        if (c.worker) { if (d < 120) { c.state = 'COWER'; c.stateT = 8; c.danger = p.clone(); } return; }
         c.danger = p.clone();
         // far enough away, some people stop and film instead of running
         if (d > 230 && Math.random() < 0.28) { c.state = 'FILM'; c.stateT = 0; c.film = true; return; }
@@ -200,9 +202,37 @@ export class Civilians {
     // people near a point, filtered
     near(p, rMin, rMax, ok) {
         const out = [];
-        for (const c of this.list) { if (c.studio) continue; const d = c.pos.distanceTo(p); if (d >= rMin && d <= rMax && (!ok || ok(c, d))) out.push(c); }
+        for (const c of this.list) { if (c.studio || c.gone || c.worker) continue; const d = c.pos.distanceTo(p); if (d >= rMin && d <= rMax && (!ok || ok(c, d))) out.push(c); }
         return out;
     }
+    // emergency workers on foot at a scene: paramedics, SAR, police, soldiers. They walk between
+    // their vehicle and the scene, kneel by the wounded, wave people back.
+    responder(kind, at, scene) {
+        if (this.list.length >= MAX - 2) return null;
+        const U = { ambulance: [0xf2f2f2, 0x1f3f6a, 0xff6a1a], sar: [0xe8641e, 0x1f2a38, 0xe8641e], police: [0x5a4632, 0x3a2c20, 0x2a2a2a], army: [0x4b5320, 0x3d4419, 0x3d4419], damkar: [0x2a2c30, 0x2a2c30, 0xe0b020] }[kind] || [0x888888, 0x333333, 0x333333];
+        const c = this._add({ civilian: false, structures: [], x: at.x, z: at.z, name: '' }, at.x + rand(-2, 2), at.z + rand(-2, 2));
+        c.fem = kind === 'ambulance' && Math.random() < 0.35; c.hijab = false;
+        Object.assign(c.col, { shirt: U[0], pants: U[1], hair: U[2] });     // the helmet / cap reads as the hair colour
+        c.worker = kind; c.state = 'WORK'; c.stateT = 0; c.base = at.clone(); c.scene = scene.clone(); c.home = at.clone();
+        c.goal = this._workGoal(c);
+        return c;
+    }
+    _workGoal(c) {
+        // half the time near the scene (searching, carrying), half back at the vehicle
+        const toScene = Math.random() < 0.6, P = toScene ? c.scene : c.base, r = toScene ? rand(8, 26) : rand(1, 4), a = rand(0, 6.28);
+        return V(P.x + Math.cos(a) * r, 0, P.z + Math.sin(a) * r);
+    }
+    // residents near a bus stop walk to the bus and get on
+    board(comp, stop) {
+        let n = 0;
+        for (const c of this.list) {
+            if (c.studio || c.worker || c.gone || c.comp !== comp || c.state === 'DEAD' || c.state === 'DOWN' || c.state === 'RAGDOLL' || c.script) continue;
+            if (c.pos.distanceTo(stop) > 180 || n > 14) continue;
+            c.state = 'BOARD'; c.stateT = 0; c.goal = stop.clone().add(V(rand(-1.5, 1.5), 0, rand(-1.5, 1.5))); n++;
+        }
+        return n;
+    }
+    clearWorkers() { this.list = this.list.filter(c => !c.worker); }
     get aliveCount() { return this.list.filter(c => c.state !== 'DEAD').length; }
 
     // ---------------------------------------------------------------- per frame
@@ -277,12 +307,23 @@ export class Civilians {
             case 'COWER':
                 crouch = 1;
                 if (c.danger) { _a.subVectors(c.pos, c.danger).setY(0); yawTo = Math.atan2(-_a.x, -_a.z); }
-                if (c.stateT > 14) { c.state = 'IDLE'; c.stateT = 0; }
+                if (c.stateT > 14) { c.state = c.worker ? 'WORK' : 'IDLE'; c.stateT = 0; }
                 break;
             case 'FILM':
                 if (c.danger) { _a.subVectors(c.danger, c.pos).setY(0); yawTo = Math.atan2(-_a.x, -_a.z); }
                 if (c.stateT > 25) { c.state = 'IDLE'; c.stateT = 0; c.film = false; }
                 break;
+            case 'BOARD': {
+                _a.subVectors(c.goal, c.pos).setY(0);
+                if (_a.length() < 1.6 || c.stateT > 60) { c.gone = true; c.frozen = true; if (!c.fled) { c.fled = true; this.stats.fled++; } this.stats.evac = (this.stats.evac || 0) + 1; break; }
+                wish = c.age > 55 ? 1.1 : 1.8; yawTo = Math.atan2(-_a.x, -_a.z); break;
+            }
+            case 'WORK': {
+                _a.subVectors(c.goal, c.pos).setY(0);
+                if (_a.length() < 1.2) { crouch = c.worker === 'ambulance' || c.worker === 'sar' ? 1 : 0; if (c.stateT > rand(5, 9)) { c.stateT = 0; c.goal = this._workGoal(c); } }
+                else { wish = c.worker === 'ambulance' ? 2.6 : 1.7; yawTo = Math.atan2(-_a.x, -_a.z); c.stateT = Math.min(c.stateT, 1); }
+                break;
+            }
             case 'HELP': {
                 const v = c.helpee;
                 if (!v) { c.state = 'IDLE'; break; }
@@ -470,7 +511,7 @@ export class Civilians {
         const I = this.I; let nl = 0, nb = 0, nt = 0, ns = 0;
         const put = (mesh, i, m, color) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, _col.setHex(color)); };
         for (const c of this.list) {
-            if (c.dressed) continue;          // people on air are drawn by ui/newsfigures.js
+            if (c.dressed || c.gone) continue;          // people on air are drawn by ui/newsfigures.js; boarded ones are on the bus
             const Jt = c.joints, col = c.col;
             // limbs
             const limbs = [[J.LSH, J.LEL, 0.045, col.shirt], [J.RSH, J.REL, 0.045, col.shirt], [J.LEL, J.LHA, 0.037, col.skin], [J.REL, J.RHA, 0.037, col.skin],
