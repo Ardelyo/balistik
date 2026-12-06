@@ -277,6 +277,14 @@ Dunia sekarang punya jaringan jalan dua lajur. Jalan ini menghubungkan baterai, 
 - **KIRIM BANTUAN** (panel kiri bawah): kirim ambulans, polisi, damkar, tim SAR, TNI, atau bus tambahan ke lokasi terakhir. Panel ini menampilkan jumlah unit yang sudah ada di lokasi.
 - Semua kendaraan dibuat di kode dari kotak dan silinder dengan livery fiktif, misalnya AMBULANS · RSUD UTARA · 119, PEMADAM KEBAKARAN · 113, dan TIM SAR GABUNGAN. Setiap kendaraan digambar dengan satu draw call. Jalan dan kendaraan mengikuti permukaan tanah yang digambar, dan jalan dibangun ulang saat terkena kawah. File: `src/game/roads.js`, `facilities.js`, `vehicles.js`, `response.js`.
 
+### Kontrol di HP
+
+- **Pemilih kamera**: ketuk chip KAM untuk membuka kisi delapan kamera (Ikuti, Bebas, Peluncur, Sasaran, FPV, Pemain, Sinematik, Berita). Kamera aktif ditandai. Di keyboard, C tetap mengganti kamera berurutan dan angka 1–8 tetap berlaku.
+- **Bilah kontrol di mode Sinematik dan Berita**: KELUAR, KAMERA, PENYIAR (hidup/bisu, hanya di mode Berita), PETA, dan TEMBAK. Di mode Berita bilah ini berdiri di tepi kanan, di antara jam dan lower third, supaya tidak menutupi grafis KBN.
+- Di layar sentuh, peta taktis disembunyikan selama mode Sinematik dan Berita supaya tidak tersentuh tanpa sengaja, dan baru tampil lewat tombol PETA. TEMBAK tanpa sasaran langsung membuka peta.
+- **HUD**: tombol HUD di menu ⚙ menyembunyikan HUD (sama dengan tombol H), dan tombol ◉ kecil di pojok menampilkannya lagi.
+- Di HP tegak, subtitle siaran naik ke atas papan nama supaya tidak saling tumpuk.
+
 ### Dampak ledakan, evakuasi bertahap, dan liputan yang manusiawi
 
 - **Kendaraan kena ledakan** menurut tekanan gelombang kejut di posisinya, yang tiba sesuai kecepatan suara:

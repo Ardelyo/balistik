@@ -477,9 +477,27 @@ function spawnPlayer(post) {
     W.rig.yaw = r.yaw; W.rig.pitch = 0;
     toast(`PEMAIN · ${POSTS[post]}`);
 }
+// switch camera from the keyboard, the picker or the cinema bar
+function pickCam(mode) {
+    W.rig.setMode(mode); syncCamLabel();
+    if (mode === 'NEWS') toast(isTouch ? 'SIARAN BERITA LANGSUNG · KETUK ✕ UNTUK KELUAR' : 'SIARAN BERITA LANGSUNG · 8 UNTUK KELUAR · B SUARA PENYIAR');
+}
+function toggleVoice() {
+    if (!W.news) return;
+    W.news.speakOn = !W.news.speakOn; if (!W.news.speakOn) W.news.silence();
+    $('cbVoiceLbl').textContent = W.news.speakOn ? 'PENYIAR' : 'BISU';
+    $('cb-voice').classList.toggle('off', !W.news.speakOn);
+    toast(W.news.speakOn ? 'SUARA PENYIAR · NYALA' : 'SUARA PENYIAR · MATI');
+}
+function toggleHud() {
+    const off = document.body.classList.toggle('hud-off');
+    toast(off ? (isTouch ? 'HUD DISEMBUNYIKAN · KETUK ◉ UNTUK MENAMPILKAN' : 'HUD DISEMBUNYIKAN · H') : 'HUD TAMPIL');
+}
 function syncCamLabel() {
     $('camLbl').textContent = ({ FREE: 'BEBAS', FOLLOW: 'IKUTI', FPV: 'FPV', TEL: 'PELUNCUR', TARGET: 'SASARAN', PLAYER: 'PEMAIN', CINE: 'SINEMATIK', NEWS: 'BERITA' })[W.rig.mode];
     const on = W.rig.mode === 'CINE' || W.rig.mode === 'NEWS';
+    document.body.classList.toggle('cam-news', W.rig.mode === 'NEWS');
+    if (!on) document.body.classList.remove('cine-map');
     if (on !== document.body.classList.contains('cinema')) {
         document.body.classList.toggle('cinema', on);
         if (on && W.rig.mode === 'CINE') toast('SINEMATIK · SUTRADARA OTOMATIS · 7');
@@ -601,7 +619,24 @@ function bindUI() {
     $('hud-tl').querySelector('.brand').addEventListener('click', () => { fold($('hud-tl'), 'balistik.fold.tl', !$('hud-tl').classList.contains('folded')); playUIClick(); });
     $('btn-mapfold').addEventListener('click', (e) => { e.stopPropagation(); fold($('map-panel'), 'balistik.fold.map', !$('map-panel').classList.contains('folded')); playUIClick(); requestAnimationFrame(() => W.map.resize()); });
     setType(state.mtype);
-    $('btn-cam').addEventListener('click', () => { W.rig.cycle(); syncCamLabel(); playUIClick(); });
+    // the camera chip opens a picker with every view (C still cycles on a keyboard)
+    const sheet = $('cam-sheet');
+    const openSheet = (on) => {
+        sheet.hidden = !on;
+        if (on) for (const b of sheet.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === W.rig.mode);
+    };
+    $('btn-cam').addEventListener('click', (e) => { e.stopPropagation(); openSheet(sheet.hidden); playUIClick(); });
+    sheet.querySelector('.cs-x').addEventListener('click', () => openSheet(false));
+    for (const b of sheet.querySelectorAll('[data-mode]')) b.addEventListener('click', () => { pickCam(b.dataset.mode); openSheet(false); playUIClick(); });
+    canvas.addEventListener('pointerdown', () => { if (!sheet.hidden) openSheet(false); });
+    // controls over a cinematic or news picture
+    $('cb-exit').addEventListener('click', () => { pickCam('FOLLOW'); playUIClick(); });
+    $('cb-cam').addEventListener('click', (e) => { e.stopPropagation(); openSheet(sheet.hidden); playUIClick(); });
+    $('cb-voice').addEventListener('click', () => { toggleVoice(); playUIClick(); });
+    $('cb-map').addEventListener('click', () => { const on = !document.body.classList.contains('cine-map'); document.body.classList.toggle('cine-map', on); if (on) { $('map-panel').classList.remove('folded'); requestAnimationFrame(() => W.map.resize()); } playUIClick(); });
+    $('cb-fire').addEventListener('click', () => { if (!state.target) { document.body.classList.add('cine-map'); $('map-panel').classList.remove('folded'); requestAnimationFrame(() => W.map.resize()); } fire(); });
+    $('btn-hud').addEventListener('click', () => { toggleHud(); playUIClick(); });
+    $('hud-back').addEventListener('click', () => { toggleHud(); playUIClick(); });
     $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
     const cycleWx = () => { setWx(WEATHER_ORDER[(WEATHER_ORDER.indexOf(ENV.id) + 1) % WEATHER_ORDER.length]); toast(`CUACA · ${ENV.w.name} · ${ENV.w.T}°C · ANGIN ${ENV.w.wind} m/s`); };
     $('btn-wx').addEventListener('click', () => { cycleWx(); playUIClick(); });
@@ -646,7 +681,7 @@ function bindUI() {
         if (e.code === 'KeyY') warAction('emp');
         if (e.code === 'KeyO' && state.war) { setAuto(!state.war.defense.auto); toast(state.war.defense.auto ? 'PENCEGAT OTOMATIS' : 'PENCEGAT MANUAL · TEKAN I / CEGAT'); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
-        if (e.code === 'KeyH') { document.body.classList.toggle('hud-off'); toast(document.body.classList.contains('hud-off') ? 'HUD DISEMBUNYIKAN · H' : 'HUD TAMPIL'); }
+        if (e.code === 'KeyH') toggleHud();
         if (e.code === 'KeyN') { setWx(WEATHER_ORDER[(WEATHER_ORDER.indexOf(ENV.id) + 1) % WEATHER_ORDER.length]); toast(`CUACA · ${ENV.w.name} · ${ENV.w.T}°C · ANGIN ${ENV.w.wind} m/s`); }
         if (e.code === 'KeyR') { setType(TYPE_ORDER[(TYPE_ORDER.indexOf(state.mtype) + 1) % TYPE_ORDER.length]); toast(`RUDAL · ${missileType(state.mtype).name}`); }
         if (e.code === 'KeyM') $('map-panel').classList.toggle('open');
@@ -655,8 +690,8 @@ function bindUI() {
         if (e.code === 'Digit3') { W.rig.setMode('TEL'); syncCamLabel(); }
         if (e.code === 'Digit4') { W.rig.setMode('TARGET'); syncCamLabel(); }
         if (e.code === 'Digit6' || e.code === 'KeyP') { W.rig.setMode('PLAYER'); syncCamLabel(); }
-        if (e.code === 'Digit8') { W.rig.setMode(W.rig.mode === 'NEWS' ? 'FOLLOW' : 'NEWS'); syncCamLabel(); if (W.rig.mode === 'NEWS') toast('SIARAN BERITA LANGSUNG · 8 UNTUK KELUAR · B SUARA PENYIAR'); }
-        if (e.code === 'KeyB' && W.rig.mode === 'NEWS' && W.news) { W.news.speakOn = !W.news.speakOn; if (!W.news.speakOn) W.news.silence(); toast(W.news.speakOn ? 'SUARA PENYIAR · NYALA' : 'SUARA PENYIAR · MATI'); }
+        if (e.code === 'Digit8') pickCam(W.rig.mode === 'NEWS' ? 'FOLLOW' : 'NEWS');
+        if (e.code === 'KeyB' && W.rig.mode === 'NEWS') toggleVoice();
         if (e.code === 'Digit7') { W.rig.setMode(W.rig.mode === 'CINE' ? 'FOLLOW' : 'CINE'); syncCamLabel(); }
         if (W.rig.mode === 'PLAYER') {
             if (e.code === 'KeyB') { W.player.thirdPerson = !W.player.thirdPerson; toast(W.player.thirdPerson ? 'KAMERA · ORANG KETIGA' : 'KAMERA · ORANG PERTAMA'); }

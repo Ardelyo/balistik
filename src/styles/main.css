@@ -752,3 +752,53 @@ body.kbn-gfx #kbn .k-cc { bottom: calc(4% + 2.6em); }
 body.kbn-phone #kbn .k-phone { display: flex; }
 @keyframes kphone { 50% { opacity: .35; } }
 @media (max-width: 700px) { #kbn .k-phone { top: 12%; right: 2%; padding: 6px 10px; } #kbn .k-phone b { font-size: 13px; } #kbn .k-phone em { display: none; } }
+
+/* ---------------------------------------------------------------- camera picker */
+#cam-sheet { position: fixed; z-index: 60; top: calc(56px + var(--sat)); right: calc(12px + var(--sar)); width: min(440px, calc(100vw - 24px));
+  background: rgba(10, 11, 12, .9); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); padding: 10px; font-family: var(--mono); }
+#cam-sheet[hidden] { display: none; }
+#cam-sheet .cs-head { display: flex; justify-content: space-between; align-items: center; font-size: 10px; letter-spacing: .2em; color: var(--amber-dim); margin-bottom: 8px; }
+#cam-sheet .cs-x { background: none; border: 1px solid var(--line); color: var(--amber); min-width: 36px; min-height: 36px; font: inherit; }
+#cam-sheet .cs-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#cam-sheet .cs-grid button { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 58px; padding: 8px; text-align: left;
+  background: rgba(255, 255, 255, .03); border: 1px solid var(--line); color: var(--amber-dim); font: inherit; cursor: pointer; }
+#cam-sheet .cs-grid button b { color: #ffe2b0; font-size: 11px; letter-spacing: .12em; font-weight: 600; }
+#cam-sheet .cs-grid button span { font-size: 9px; letter-spacing: .04em; opacity: .75; line-height: 1.25; }
+#cam-sheet .cs-grid button kbd { position: absolute; top: 6px; right: 6px; font: inherit; font-size: 9px; opacity: .45; }
+#cam-sheet .cs-grid button:hover, #cam-sheet .cs-grid button.on { border-color: var(--amber); color: var(--amber); background: rgba(255, 176, 60, .08); }
+#cam-sheet .cs-grid button.cs-news b { color: #fff; } #cam-sheet .cs-grid button.cs-news { border-left: 3px solid #d71920; }
+@media (pointer: coarse) { #cam-sheet kbd { display: none; } }
+@media (max-width: 520px) { #cam-sheet .cs-grid { grid-template-columns: repeat(2, 1fr); } #cam-sheet { top: auto; bottom: calc(10px + var(--sab)); right: 50%; transform: translateX(50%); } }
+@media (max-height: 520px) and (min-width: 521px) { #cam-sheet { top: calc(8px + var(--sat)); } #cam-sheet .cs-grid button { min-height: 48px; } }
+
+/* ---------------------------------------------------------------- cinema / news control bar */
+#cine-bar { position: fixed; z-index: 55; display: none; gap: 6px; top: calc(12px + var(--sat)); left: 50%; transform: translateX(-50%); font-family: var(--mono); }
+body.cinema #cine-bar { display: flex; opacity: .25; transition: opacity .3s; }
+body.cinema #cine-bar:hover, body.cinema #cine-bar:focus-within { opacity: 1; }
+#cine-bar button { min-height: 40px; min-width: 44px; padding: 0 12px; background: rgba(8, 10, 14, .7); border: 1px solid rgba(255, 255, 255, .22); color: #cfd3d8;
+  font: inherit; font-size: 10px; letter-spacing: .14em; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); cursor: pointer; }
+#cine-bar button b { color: #fff; font-weight: 600; }
+#cine-bar button.off { opacity: .55; }
+#cine-bar .cb-fire { border-color: rgba(215, 25, 32, .8); background: rgba(150, 14, 20, .55); }
+#cine-bar .cb-news { display: none; } body.cam-news #cine-bar .cb-news { display: inline-block; }
+body.cine-map #cine-bar #cb-map { border-color: var(--amber); }
+/* in the news broadcast the bar stands at the right edge, between the clock and the lower third,
+   where the channel's own graphics leave the picture clear */
+body.cam-news #cine-bar { flex-direction: column; left: auto; transform: none; right: calc(10px + var(--sar)); top: 50%; translate: 0 -62%; }
+body.cam-news #cine-bar button { min-width: 92px; text-align: left; }
+@media (hover: none), (pointer: coarse) { body.cinema #cine-bar { opacity: .7; } }
+@media (max-width: 520px) { #cine-bar { gap: 4px; } #cine-bar button { padding: 0 8px; font-size: 9px; letter-spacing: .08em; } body.cam-news #cine-bar { top: 40%; } body.cam-news #cine-bar button { min-width: 78px; } }
+@media (max-height: 420px) { body.cam-news #cine-bar { translate: 0 -66%; } body.cam-news #cine-bar button { min-height: 36px; } }
+/* the map stays out of the way under a cinematic camera until asked for (no invisible panel to tap by mistake) */
+@media (hover: none), (pointer: coarse) { body.cinema #map-panel { display: none; } }
+body.cinema.cine-map #map-panel { display: block !important; opacity: 1 !important; z-index: 50; }
+@media (min-aspect-ratio: 1/1) { body.cinema.cine-map #map-panel { right: auto; left: calc(12px + var(--sal)); } }
+body.cinema.cine-map #kbn .k-lt, body.cinema.cine-map #kbn .k-cc { opacity: .25; }
+
+/* hidden HUD: one small button brings it back (there is no H key on a phone) */
+#hud-back { display: none; position: fixed; z-index: 56; top: calc(10px + var(--sat)); right: calc(10px + var(--sar)); width: 40px; height: 40px;
+  background: rgba(10, 11, 12, .5); border: 1px solid var(--line); color: var(--amber); font-size: 16px; opacity: .55; }
+body.hud-off #hud-back { display: block; }
+body.hud-off #cine-bar, body.hud-off #aid { display: none !important; }
+/* portrait phones: the captions go above the name super, not over it */
+@media (max-aspect-ratio: 1/1) { .k-cc { bottom: calc(4% + 2.1em + 11.8em); } body.kbn-gfx .k-cc { bottom: calc(4% + 2.1em + 7.6em); } }
