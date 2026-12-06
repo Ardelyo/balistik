@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gnd, clamp, lerp } from './config.js';
+import { FX } from './particles.js';
 
 // ---------------------------------------------------------------------------
 // Road vehicles: private cars and motorbikes... no, cars only (motorbikes would be too small to
@@ -161,6 +162,15 @@ export class Vehicle {
     drive(path, vmax, onArrive) { this.path = path; this.s = 0; this.vmax = vmax; this.onArrive = onArrive || null; return this; }
     get moving() { return !!this.path; }
     update(dt, t, others) {
+        // smoke from a damaged engine or a burnt-out wreck
+        if (this.smoke > 0 && t > (this.smokeT || 0) && FX.smoke) {
+            this.smokeT = t + (this.fly ? 0.05 : 0.25);
+            const p = this.root.position;
+            FX.smoke.emit({ x: p.x + Math.sin(this.yaw) * this.L * 0.3, y: p.y + this.H * 0.7, z: p.z + Math.cos(this.yaw) * this.L * 0.3, vx: 0, vy: 1.5 + this.smoke, vz: 0,
+                size: 0.8 + this.smoke * 0.8, size1: 4 + this.smoke * 5, life: 3 + this.smoke * 3, a: 0.25 + this.smoke * 0.25, r: 0.16, g: 0.15, b: 0.14, drag: 0.6, wind: 0.8 });
+            if (t > this.smokeEnd) this.smoke = Math.max(0, this.smoke - 0.25);
+        }
+        if (this.fly) { this._fly(dt, t); return; }
         if (this.wrecked) return;
         if (this.path) {
             const P = this.path, left = P.len - this.s;
@@ -202,9 +212,92 @@ export class Vehicle {
             this.lights[0].material = on && k === 0 ? this.lights[2] : OFF; this.lights[1].material = on && k === 1 ? this.lights[3] : OFF;
         }
     }
-    wreck() {
-        if (this.wrecked) return; this.wrecked = true; this.path = null; this.v = 0; this.sirens = false;
-        this.body.material = WRECK; this.root.rotation.z += (Math.random() - 0.5) * 0.4; this._pose(0);
+    // ------------------------------------------------------------ blast damage
+    // the blast wave reaches the vehicle with peak overpressure ps (kPa), from point p:
+    //   > 60 kPa   thrown and tumbling, lands on its side or roof, burns out
+    //   35–60      wrecked where it stands: shoved, crumpled, roof pushed in, often on fire
+    //   12–35      damaged: dented on the blast side, windows gone, engine smoking, stops
+    //   3–12       windows blow in; the driver brakes hard
+    // returns the damage level (0 none, 1 glass, 2 damaged, 3 wrecked, 4 thrown)
+    hit(p, ps, t, fx) {
+        if (this.thrownDone || ps < 3) return 0;
+        const away = V(this.pos.x - p.x, 0, this.pos.z - p.z); const d = Math.max(1, away.length()); away.multiplyScalar(1 / d);
+        const glass = () => { if (!FX.spark || this.glassGone) return; this.glassGone = true; const c = this.root.position; for (let k = 0; k < 14; k++) FX.spark.emit({ x: c.x + (Math.random() - 0.5) * this.L * 0.6, y: c.y + this.H * 0.75, z: c.z + (Math.random() - 0.5) * 1.6, vx: away.x * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, vy: Math.random() * 3, vz: away.z * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, size: 0.12, size1: 0.06, life: 0.6 + Math.random() * 0.6, heat: 0, cool: 1, r: 0.8, g: 0.9, b: 1, a: 0.9, drag: 0.6, grav: 9.8, wind: 0 }); };
+        if (ps > 60 && !this.fly) {
+            const imp = clamp(3 + ps * 0.06, 4, 24) * (this.L > 7 ? 0.55 : 1);
+            this._ruin(away, 1);
+            this.fly = { vel: V(away.x * imp, imp * (0.45 + Math.random() * 0.4), away.z * imp), w: V((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6), fx };
+            this.smoke = 2; this.smokeEnd = t + 90; glass();
+            return 4;
+        }
+        if (ps > 35) {
+            this._ruin(away, 0.7);
+            const shove = Math.min(4, ps / 15); this.pos.addScaledVector(away, shove); this._pose(t);
+            const tilt = V(-away.z, 0, away.x); this.root.rotateOnWorldAxis(tilt, (Math.random() * 0.15 + 0.05));
+            if (fx && Math.random() < 0.6) fx.addFire(this.root.position.clone().setY(this.root.position.y + 0.4), this.L * 0.25, 40 + Math.random() * 60, 0.8);
+            this.smoke = 1.6; this.smokeEnd = t + 120; glass();
+            return 3;
+        }
+        if (ps > 12) {
+            if (!this.damaged) { this.damaged = true; this._dent(away, 0.12 + ps * 0.004); this.body.material = this._mat(0.7); this.vmax *= 0.5; }
+            this.smoke = Math.max(this.smoke || 0, 0.7); this.smokeEnd = t + 60; glass();
+            if (this.civil) { this.path = null; this.v = 0; this.abandoned = true; }
+            return 2;
+        }
+        glass(); if (this.civil && this.moving) { this.v *= 0.2; this.path = null; }
+        return 1;
     }
+    _mat(k) { const m = BODY.clone(); m.color.setScalar(k); m.roughness = 0.85; m.metalness = 0.05; return m; }
+    // crumple the body: vertices on the side facing the blast are pushed in (a position hash, so
+    // the corners of neighbouring faces move together and the box does not tear apart)
+    _dent(away, k, crush = 0) {
+        const g = this.body.geometry.clone(), P = g.attributes.position;
+        const inv = -this.yaw, dx = -(away.x * Math.cos(inv) + away.z * Math.sin(inv)), dz = -(-away.x * Math.sin(inv) + away.z * Math.cos(inv));
+        const hash = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return v - Math.floor(v); };
+        for (let i = 0; i < P.count; i++) {
+            const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+            const facing = (x * dx + z * dz) / Math.max(0.5, Math.hypot(x, z));
+            const n = hash(Math.round(x * 20), Math.round(y * 20), Math.round(z * 20));
+            const m = k * Math.max(0, facing) * (0.4 + n);
+            let ny = y; if (crush && y > this.H * 0.55) ny = y - (y - this.H * 0.55) * crush * (0.6 + n * 0.4);
+            P.setXYZ(i, x - dx * m, ny - m * 0.2, z - dz * m);
+        }
+        g.computeVertexNormals(); this.body.geometry = g;
+    }
+    _ruin(away, k) {
+        if (this.wrecked) return;
+        this.wrecked = true; this.path = null; this.v = 0; this.sirens = false; this.onArrive = null;
+        this._dent(away, 0.35 * k + 0.15, 0.35 * k); this.body.material = WRECK;
+        for (const c of this.root.children) if (c !== this.body && c.material && c.material.color) { c.material = c.material.clone(); c.material.color.setScalar(0.12); }
+        if (this.lights) this.lights[0].material = this.lights[1].material = OFF;
+    }
+    // a thrown vehicle: a tumbling rigid body until it comes to rest
+    _fly(dt, t) {
+        const F = this.fly, r = this.root;
+        F.vel.y -= 9.81 * dt;
+        r.position.addScaledVector(F.vel, dt);
+        _q.setFromEuler(_e.set(F.w.x * dt, F.w.y * dt, F.w.z * dt, 'XYZ')); r.quaternion.multiply(_q);
+        const gy = gnd(r.position.x, r.position.z), low = r.position.y - 0.9;
+        if (low < gy) {
+            r.position.y = gy + 0.9;
+            if (F.vel.y < -2 && FX.smoke) {
+                FX.smoke.emit({ x: r.position.x, y: gy + 0.4, z: r.position.z, size: 2, size1: 7, life: 4, a: 0.4, r: 0.55, g: 0.48, b: 0.38, drag: 2, wind: 0.3 });
+                if (FX.spark) for (let k = 0; k < 8; k++) FX.spark.emit({ x: r.position.x, y: gy + 0.4, z: r.position.z, vx: (Math.random() - 0.5) * 12, vy: Math.random() * 6, vz: (Math.random() - 0.5) * 12, size: 0.3, size1: 0.1, life: 0.5, heat: 1, cool: 2, r: 1, g: 1, b: 1, a: 1, drag: 1, grav: 9.8, wind: 0 });
+            }
+            F.vel.y = -F.vel.y * 0.25; F.vel.x *= 0.55; F.vel.z *= 0.55; F.w.multiplyScalar(0.55);
+            if (F.vel.lengthSq() < 0.6) {
+                // settle on whichever face is nearest the ground: wheels, side or roof
+                const up = V(0, 1, 0).applyQuaternion(r.quaternion), side = V(1, 0, 0).applyQuaternion(r.quaternion);
+                const fwd = V(0, 0, 1).applyQuaternion(r.quaternion); fwd.y = 0; if (fwd.lengthSq() < 1e-3) fwd.set(1, 0, 0); fwd.normalize();
+                const yaw = Math.atan2(fwd.x, fwd.z), roll = Math.abs(up.y) > Math.abs(side.y) ? (up.y > 0 ? 0 : Math.PI) : (side.y > 0 ? -Math.PI / 2 : Math.PI / 2);
+                r.quaternion.setFromEuler(_e.set(0, yaw, roll, 'YXZ'));
+                r.updateMatrixWorld(true);
+                const box = new THREE.Box3().setFromObject(this.body); r.position.y += gy - box.min.y;
+                this.pos.copy(r.position); this.yaw = yaw; this.fly = null; this.thrownDone = true;
+                if (F.fx) F.fx.addFire(r.position.clone(), this.L * 0.3, 50 + Math.random() * 60, 1.0);
+            }
+        }
+    }
+    wreck() { this._ruin(V(1, 0, 0), 0.5); this._pose(0); }
     dispose() { this.sys.scene.remove(this.root); }
 }

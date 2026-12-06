@@ -406,6 +406,12 @@ export class Newsroom {
         this.staff.reporter = add({ x: 0, y: gnd(0, 0), z: 0, yaw: 0, name: 'ANDI PRASETYO', fem: false, age: 31, mic: true, kind: 'reporter' },
             { top: 'pressvest', innerCol: 0x8fb3d9, hair: 'short', hairCol: 0x0e0d0c, earpiece: true, helmet: true, mic: true, lanyard: true, card: 'ANDI P.', skin: 0xa8734c, pants: 0x3a3a3e });
         this.staff.reporter.hidden = true;
+        this.staff.sari = add({ x: 0, y: gnd(0, 0), z: 0, yaw: 0, name: 'SARI WULANDARI', fem: true, hijab: true, age: 29, mic: true, kind: 'reporter' },
+            { top: 'pressvest', innerCol: 0xe8d9c4, hair: 'hijab', hijab: true, hijabCol: 0x6a2a3a, earpiece: true, mic: true, lanyard: true, card: 'SARI W.', skin: 0xc8986f, pants: 0x2e2e34, lip: 0x9a4a52 });
+        this.staff.sari.hidden = true;
+        // the person a reporter interviews in the field (dressed for the role each time)
+        this.staff.subject = add({ x: 0, y: gnd(0, 0), z: 0, yaw: 0, name: 'NARASUMBER', fem: false, age: 45, kind: 'interview' }, { top: 'shirt', topCol: 0x6a6a6a });
+        this.staff.subject.hidden = true; this.subjKey = null;
         // journalists in the press room, seen from behind in the wide shot
         this.journos = [];
         const jc = [0x2f3a4a, 0x6a6a6a, 0xe8e2d6, 0x1f3f7a, 0x3a2f2a, 0x8a3b4a];
@@ -424,6 +430,28 @@ export class Newsroom {
         c.name = g.name; c.fem = g.fem; c.age = g.age;
         this.figures.attach(c, { pants: 0x24262c, skin: 0xc8986f, hairCol: 0x15110e, lapel: false, earpiece: g.key.length % 2 === 0, ...g.outfit });
     }
+    dressSubject(key, S) {
+        if (this.subjKey === key) return this.staff.subject;
+        this.subjKey = key; const c = this.staff.subject;
+        c.name = S.name; c.fem = S.fem; c.age = S.age;
+        this.figures.attach(c, { pants: 0x2a2a30, skin: 0xc8986f, hairCol: 0x15110e, ...S.outfit });
+        return c;
+    }
+    // a reporter and the person they interview, side by side at 'at', both turned toward the camera
+    // (which stands toward 'cam' from them); the place is behind them
+    placeInterview(rep, at, focus, subj) {
+        const d = new THREE.Vector3(focus.x - at.x, 0, focus.z - at.z); if (d.lengthSq() < 1) d.set(0, 0, 1); d.normalize();
+        const sd = new THREE.Vector3(-d.z, 0, d.x);
+        rep.pos.set(at.x, gnd(at.x, at.z), at.z); rep.fixY = rep.pos.y; rep.hidden = false; rep.yaw = Math.atan2(d.x, d.z) + (subj ? 0.5 : 0);
+        if (subj) {
+            const sx = at.x + sd.x * 1.15 + d.x * 0.3, sz = at.z + sd.z * 1.15 + d.z * 0.3;
+            subj.pos.set(sx, gnd(sx, sz), sz); subj.fixY = subj.pos.y; subj.hidden = false; subj.yaw = Math.atan2(d.x, d.z) - 0.55;
+        }
+        const vx = at.x + sd.x * -8 + d.x * 5, vz = at.z + sd.z * -8 + d.z * 5;
+        this.van.position.set(vx, gnd(vx, vz), vz); this.van.rotation.y = Math.atan2(sd.x, sd.z) + 0.3; this.van.visible = true;
+        return rep;
+    }
+    hideField() { for (const k of ['reporter', 'sari', 'subject']) if (this.staff[k]) this.staff[k].hidden = true; this.van.visible = false; }
     // the reporter stands somewhere safe, with a clear view of the place behind him
     placeReporter(focus, from, at) {
         const r = this.staff.reporter; if (!r) return null;

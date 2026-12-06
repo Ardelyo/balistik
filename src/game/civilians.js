@@ -80,6 +80,9 @@ export class Civilians {
             head: im(new THREE.SphereGeometry(0.105, 12, 10), MAX, 0.7),
             hair: im(new THREE.SphereGeometry(0.112, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), MAX),
             shoe: im(new THREE.BoxGeometry(0.1, 0.08, 0.25), MAX * 2, 0.6),
+            bag: im(new THREE.BoxGeometry(0.3, 0.32, 0.14), MAX, 0.9),          // what evacuees carry
+            stretcher: im(new THREE.BoxGeometry(0.58, 0.06, 2.0), 24, 0.7),      // paramedics' stretcher
+            sheet: im(new THREE.BoxGeometry(0.75, 0.16, 1.9), 40, 1.0),          // a cloth over the dead
         };
         this.facePool = [];
         this.featured = null;
@@ -151,7 +154,8 @@ export class Civilians {
         }
     }
     _panic(c, p, d) {
-        if (c.script || c.gone) return;
+        if (c.script || c.gone || c.carried) return;
+        if (c.evac && (c.state === 'GATHER' || c.state === 'BOARD') && d > 150) return;   // waiting for the bus: they stay
         if (c.worker) { if (d < 120) { c.state = 'COWER'; c.stateT = 8; c.danger = p.clone(); } return; }
         c.danger = p.clone();
         // far enough away, some people stop and film instead of running
@@ -233,6 +237,54 @@ export class Civilians {
         return n;
     }
     clearWorkers() { this.list = this.list.filter(c => !c.worker); }
+
+    // ---------------------------------------------------------------- people from vehicles
+    // someone gets out of a damaged car: runs, or lies hurt / dead beside it
+    spawnPerson(at, from, mode, comp) {
+        if (this.list.length >= MAX - 2) return null;
+        const c = this._add(comp || { civilian: true, structures: [], x: at.x, z: at.z, name: '' }, at.x, at.z);
+        if (mode === 'flee') { c.stateT = 0; this._panic(c, from, c.pos.distanceTo(from)); return c; }
+        c.peak = mode === 'dead' ? 200 : 75; this._knock(c, this.t);
+        if (mode === 'dead') c.hp = -10; else c.hp = Math.min(c.hp, 25);
+        return c;
+    }
+
+    // ---------------------------------------------------------------- evacuation
+    // the order to evacuate a village: residents pick up a bag (some go home first) and walk to
+    // the assembly point, where they wait for the buses
+    evacOrder(comp, stop) {
+        let n = 0;
+        for (const c of this.list) {
+            if (c.studio || c.worker || c.gone || c.comp !== comp || c.script || c.evac) continue;
+            if (c.state === 'DEAD' || c.state === 'DOWN' || c.state === 'RAGDOLL' || c.state === 'GETUP') continue;
+            c.evac = { stop: stop.clone(), home: Math.random() < 0.4 ? V(c.home.x + rand(-20, 20), 0, c.home.z + rand(-20, 20)) : null, t: rand(0, 6) };
+            c.bag = Math.random() < 0.8 ? [0x2b3a55, 0x7a1f1f, 0x3d5a2a, 0x8a6a3a, 0x222222, 0xc77a2a][Math.floor(rand(0, 6))] : 0;
+            c.state = 'EVAC'; c.stateT = -c.evac.t; c.goal = c.evac.home || this._gatherSpot(c); n++;
+        }
+        return n;
+    }
+    _gatherSpot(c) { const S = c.evac.stop, a = rand(0, 6.28), r = rand(2.5, 9); return V(S.x + Math.cos(a) * r, 0, S.z + Math.sin(a) * r); }
+    // who is waiting at an assembly point
+    waiting(stop, r = 30) { return this.list.filter(c => (c.state === 'GATHER' || c.state === 'EVAC') && !c.gone && c.evac && c.evac.stop.distanceTo(stop) < 1 && c.pos.distanceTo(stop) < r + 400); }
+    // the next people in line walk to the bus door (n at most); returns them
+    boardNext(stop, door, n, bus) {
+        const q = this.list.filter(c => c.state === 'GATHER' && !c.gone && c.evac && c.evac.stop.distanceTo(stop) < 1).sort((a, b) => a.pos.distanceTo(door) - b.pos.distanceTo(door)).slice(0, n);
+        for (const c of q) { c.state = 'BOARD'; c.stateT = 0; c.goal = door.clone(); c.bus = bus; }
+        return q;
+    }
+    // a bus at the camp: its passengers step off one by one and walk to the registration desk
+    alight(c, door, spots) {
+        c.gone = false; c.frozen = false; c.pos.set(door.x + rand(-0.6, 0.6), gnd(door.x, door.z), door.z + rand(-0.6, 0.6));
+        for (let i = 0; i < NJ; i++) { c.joints[i].set(c.pos.x, c.pos.y + 1, c.pos.z); c.prev[i].copy(c.joints[i]); }
+        c.state = 'ARRIVE'; c.stateT = 0; c.goal = spots.register.clone().add(V(rand(-1.5, 1.5), 0, rand(-2.5, -0.8))); c.camp = spots; c.home = spots.poskoIn.clone();
+        this._pose(c);
+    }
+    // the walking wounded go to an ambulance and get in
+    toAmbulance(c, door, amb) { c.state = 'TOAMB'; c.stateT = 0; c.goal = door.clone(); c.amb = amb; }
+    // two paramedics carry a casualty on a stretcher
+    stretcher(a, b, victim, dest) { a.state = b.state = 'STRETCHER'; a.carry = b.carry = { a, b, victim, dest, picked: false, t: 0 }; a.stateT = b.stateT = 0; victim.claimed = true; }
+    // the SAR team covers someone who died with a cloth
+    cover(c) { c.covered = true; }
     get aliveCount() { return this.list.filter(c => c.state !== 'DEAD').length; }
 
     // ---------------------------------------------------------------- per frame
@@ -240,6 +292,7 @@ export class Civilians {
         this.t = t;
         this.blasts = this.blasts.filter(b => t - b.t < 3);
         for (const c of this.list) {
+            if (c.carried && !c.gone) this._carried(c);
             if (c.frozen) continue;
             // blast exposure (only near a fresh detonation): peak shock air speed at the pelvis
             if (c.studio) { this._alive(c, dt, t); continue; }
@@ -266,6 +319,15 @@ export class Civilians {
         this._draw(cam);
     }
 
+    // a casualty on a stretcher: the body keeps the shape it lay in, lifted to hip height between
+    // the two bearers and turned along the stretcher
+    _carried(c) {
+        const K = c.carried, a = K.a.pos, b = K.b.pos;
+        const mid = V((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.85, (a.z + b.z) / 2);
+        const pel = c.joints[J.PELVIS], d = mid.sub(pel);
+        for (let i = 0; i < NJ; i++) { c.joints[i].add(d); c.prev[i].copy(c.joints[i]); }
+        c.pos.copy(c.joints[J.PELVIS]); c.pos.y -= 0.85;
+    }
     _knock(c, t) {
         if (c.script) c.script.broken = true;
         this._pose(c);
@@ -313,9 +375,78 @@ export class Civilians {
                 if (c.danger) { _a.subVectors(c.danger, c.pos).setY(0); yawTo = Math.atan2(-_a.x, -_a.z); }
                 if (c.stateT > 25) { c.state = 'IDLE'; c.stateT = 0; c.film = false; }
                 break;
+            case 'EVAC': {
+                if (c.stateT < 0) break;                         // still packing
+                _a.subVectors(c.goal, c.pos).setY(0);
+                // blocked by a wall or a fence near the spot: close enough after a while
+                if (_a.length() < 1.2 || (_a.length() < 18 && c.stateT > 20) || c.stateT > 70) {
+                    if (c.evac.home) { c.evac.home = null; c.goal = this._gatherSpot(c); c.stateT = -rand(3, 8); break; }   // picking things up at home
+                    c.state = 'GATHER'; c.stateT = 0; break;
+                }
+                wish = c.age > 60 ? 0.85 : c.hp < 70 ? 0.7 : 1.5 + (c.id % 3) * 0.25; yawTo = Math.atan2(-_a.x, -_a.z); break;
+            }
+            case 'GATHER': {
+                // waiting at the assembly point, turned toward the road, shifting on their feet
+                if (c.stateT > 6 + (c.id % 5)) { c.stateT = 0; if (Math.random() < 0.3) c.goal = this._gatherSpot(c); }
+                _a.subVectors(c.goal, c.pos).setY(0);
+                if (_a.length() > 0.8) { wish = 0.8; yawTo = Math.atan2(-_a.x, -_a.z); }
+                else { _a.subVectors(c.evac.stop, c.pos).setY(0); yawTo = Math.atan2(-_a.x, -_a.z) + Math.sin(t * 0.3 + c.id) * 0.6; }
+                break;
+            }
+            case 'ARRIVE': {
+                _a.subVectors(c.goal, c.pos).setY(0);
+                if (_a.length() < 1 || (_a.length() < 6 && c.stateT > 12) || c.stateT > 40) { c.state = 'REGISTER'; c.stateT = 0; break; }
+                wish = c.age > 60 ? 0.8 : 1.2; yawTo = Math.atan2(-_a.x, -_a.z); break;
+            }
+            case 'REGISTER': {
+                const R = c.camp.register; _a.subVectors(R, c.pos).setY(0); yawTo = Math.atan2(-_a.x, -_a.z);
+                if (c.stateT > 3 + (c.id % 4)) {
+                    c.registered = true; this.stats.registered = (this.stats.registered || 0) + 1;
+                    c.state = 'SHELTER'; c.stateT = 0;
+                    const sp = c.hp < 90 ? c.camp.medic : Math.random() < 0.3 ? c.camp.kitchen : c.camp.tents[c.id % c.camp.tents.length];
+                    c.home = sp.clone(); c.goal = sp.clone().add(V(rand(-2, 2), 0, rand(-2, 2)));
+                }
+                break;
+            }
+            case 'SHELTER': {
+                // life in the camp: near the tent, the kitchen queue, the medics; sometimes sitting
+                _a.subVectors(c.goal, c.pos).setY(0);
+                if (_a.length() > 0.8) { wish = 1.0; yawTo = Math.atan2(-_a.x, -_a.z); }
+                else { crouch = c.id % 3 === 0 ? 0.55 : 0; if (c.stateT > 10 + (c.id % 7)) { c.stateT = 0; c.goal = c.home.clone().add(V(rand(-3, 3), 0, rand(-3, 3))); } }
+                break;
+            }
+            case 'TOAMB': {
+                _a.subVectors(c.goal, c.pos).setY(0);
+                if (_a.length() < 1.3 || c.stateT > 50) { c.gone = true; c.frozen = true; if (c.amb) c.amb.load = (c.amb.load || 0) + 1; break; }
+                wish = 0.75; yawTo = Math.atan2(-_a.x, -_a.z); break;
+            }
+            case 'MARSHAL': {
+                // a police officer or soldier at the assembly point, waving people on
+                _a.subVectors(c.goal, c.pos).setY(0);
+                if (_a.length() > 0.8) { wish = 1.6; yawTo = Math.atan2(-_a.x, -_a.z); }
+                else if (c.face) { _a.subVectors(c.face, c.pos).setY(0); yawTo = Math.atan2(-_a.x, -_a.z) + Math.sin(t * 0.4 + c.id) * 0.7; }
+                break;
+            }
+            case 'STRETCHER': {
+                const K = c.carry, V0 = K.victim, lead = K.a === c;
+                if (!V0 || V0.gone) { c.state = 'WORK'; c.stateT = 0; c.carry = null; break; }
+                if (!K.picked) {
+                    // walk to the casualty: one at the head, one at the feet
+                    const head = V0.joints[J.HEAD], feet = V0.joints[J.LFO];
+                    const tgt = lead ? head : feet; _a.subVectors(tgt, c.pos).setY(0);
+                    if (_a.length() > 0.9) { wish = 2.8; yawTo = Math.atan2(-_a.x, -_a.z); }
+                    else { crouch = 1; K[lead ? 'aAt' : 'bAt'] = true; if (K.aAt && K.bAt) { K.t += dt / 2; if (K.t > 1.6) { K.picked = true; V0.carried = K; } } }
+                } else {
+                    // carrying: the leader walks to the ambulance, the other keeps 2 m behind him
+                    if (lead) { _a.subVectors(K.dest, c.pos).setY(0); if (_a.length() < 2.2) { V0.gone = true; V0.carried = null; if (K.amb) K.amb.load = (K.amb.load || 0) + 1; this.stats.carried = (this.stats.carried || 0) + 1; K.done = true; } else { wish = 1.3; yawTo = Math.atan2(-_a.x, -_a.z); } }
+                    else { _a.subVectors(K.a.pos, c.pos).setY(0); const L = _a.length(); if (L > 2.1) { wish = Math.min(1.8, (L - 2) * 3); yawTo = Math.atan2(-_a.x, -_a.z); } else { yawTo = Math.atan2(-_a.x, -_a.z); } }
+                    if (K.done) { c.state = 'WORK'; c.stateT = 0; c.carry = null; }
+                }
+                break;
+            }
             case 'BOARD': {
                 _a.subVectors(c.goal, c.pos).setY(0);
-                if (_a.length() < 1.6 || c.stateT > 60) { c.gone = true; c.frozen = true; if (!c.fled) { c.fled = true; this.stats.fled++; } this.stats.evac = (this.stats.evac || 0) + 1; break; }
+                if (_a.length() < 1.6 || (_a.length() < 5 && c.stateT > 12) || c.stateT > 45) { c.gone = true; c.frozen = true; if (!c.fled) { c.fled = true; this.stats.fled++; } this.stats.evac = (this.stats.evac || 0) + 1; if (c.bus) { c.bus.riders = c.bus.riders || []; c.bus.riders.push(c); } break; }
                 wish = c.age > 55 ? 1.1 : 1.8; yawTo = Math.atan2(-_a.x, -_a.z); break;
             }
             case 'WORK': {
@@ -381,6 +512,18 @@ export class Civilians {
             this._arm(c, true, _c);
             _d.copy(Jt[J.CHEST]).addScaledVector(fwd, 0.18).addScaledVector(rgt, -0.2); _d.y -= 0.12;
             this._arm(c, false, _d);
+        } else if (c.state === 'MARSHAL') {
+            // one arm up and waving people on toward the buses
+            const w = Math.sin(t * 3 + c.id);
+            _c.copy(Jt[J.HEAD]).addScaledVector(rgt, 0.35).addScaledVector(fwd, 0.15 + 0.15 * w); _c.y += 0.25; this._arm(c, true, _c);
+        } else if (c.state === 'STRETCHER' && c.carry && (c.carry.picked || c.carry.t > 0)) {
+            // both hands low on the stretcher handles
+            const lead = c.carry.a === c, dir = lead ? -1 : 1;
+            _c.copy(Jt[J.PELVIS]).addScaledVector(rgt, 0.28).addScaledVector(fwd, 0.1 * dir); _c.y += 0.05; this._arm(c, true, _c);
+            _d.copy(Jt[J.PELVIS]).addScaledVector(rgt, -0.28).addScaledVector(fwd, 0.1 * dir); _d.y += 0.05; this._arm(c, false, _d);
+        } else if (c.bag && (c.state === 'EVAC' || c.state === 'GATHER' || c.state === 'BOARD' || c.state === 'ARRIVE')) {
+            // a bag in the right hand, the arm hanging under its weight
+            _c.copy(Jt[J.RSH]).addScaledVector(rgt, 0.08); _c.y -= 0.6; this._arm(c, true, _c);
         } else if (c.state === 'PANIC' && c.stateT < 3 && c.id % 3 === 0) {
             // hands over the head while running
             _c.copy(Jt[J.HEAD]).addScaledVector(rgt, 0.12); _c.y += 0.08; this._arm(c, true, _c);
@@ -557,6 +700,23 @@ export class Civilians {
                 put(I.shoe, ns++, _m2.copy(_m).setPosition(_p), 0x1c1a18);
             }
         }
+        // bags, stretchers under carried casualties, cloths over the dead
+        let ng = 0, nst = 0, nsh = 0;
+        for (const c of this.list) {
+            if (c.gone) continue;
+            if (c.bag && !c.dressed && (c.state === 'EVAC' || c.state === 'GATHER' || c.state === 'BOARD' || c.state === 'ARRIVE' || c.state === 'REGISTER') && ng < MAX) {
+                const h = c.joints[J.RHA]; _q.setFromAxisAngle(_y, c.yaw); put(I.bag, ng++, _m.compose(_p.set(h.x, h.y - 0.16, h.z), _q, _s.set(1, 1, 1)), c.bag);
+            }
+            if (c.carried && nst < 24) {
+                const K = c.carried, a = K.a.pos, b = K.b.pos; _a.subVectors(a, b); const yw = Math.atan2(_a.x, _a.z);
+                _q.setFromAxisAngle(_y, yw); put(I.stretcher, nst++, _m.compose(_p.set((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.78, (a.z + b.z) / 2), _q, _s.set(1, 1, 1)), 0xe8641e);
+            }
+            if (c.covered && c.state === 'DEAD' && nsh < 40) {
+                const p0 = c.joints[J.PELVIS], hd = c.joints[J.HEAD]; _a.subVectors(hd, p0); const yw = Math.atan2(_a.x, _a.z);
+                _q.setFromAxisAngle(_y, yw); put(I.sheet, nsh++, _m.compose(_p.set((p0.x + hd.x) / 2, gnd(p0.x, p0.z) + 0.1, (p0.z + hd.z) / 2), _q, _s.set(1, 1, 1)), 0xeeeeea);
+            }
+        }
+        I.bag.count = ng; I.stretcher.count = nst; I.sheet.count = nsh;
         I.limb.count = nl; I.ball.count = nb; I.torso.count = nt; I.pelvis.count = nt; I.head.count = nt; I.hair.count = nt; I.shoe.count = ns;
         for (const k in I) { I[k].instanceMatrix.needsUpdate = true; if (I[k].instanceColor) I[k].instanceColor.needsUpdate = true; }
         if (!this.list.some(c => c.mic && !c.dressed)) this.mic.visible = false;

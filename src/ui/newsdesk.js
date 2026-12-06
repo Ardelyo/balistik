@@ -3,7 +3,7 @@ import { gnd, clamp, lerp } from '../game/config.js';
 import { J } from '../game/player.js';
 import { SETS, SPOTS } from './newsroom.js';
 import { NewsCrew } from './newscrew.js';
-import { PEOPLE, story, head, breakingLines, LIVE, REPLAY, lineOf, fill } from './newsscript.js';
+import { PEOPLE, story, head, breakingLines, LIVE, REPLAY, BREAK, SUBJECTS, lineOf, fill } from './newsscript.js';
 import { NewsGfx, cueOf } from './newsgfx.js';
 
 // ---------------------------------------------------------------------------
@@ -69,14 +69,26 @@ const CAMS = {
     callWeb: (x) => (o, u) => { const h = headOf(x.staff.guest); o.pos.set(O_.x + SPOTS.webcam.x, O_.y + SPOTS.webcam.y, O_.z + SPOTS.webcam.z); o.look.set(h.x, h.y - 0.1, h.z); o.fov = 52; o.hand = 0; },
     // ---- the reporter's live shot, in the programme
     repMed: (x) => (o, u) => {
-        const r = x.staff.reporter, h = headOf(r), d = x.focus.clone().sub(r.pos).setY(0).normalize(), sd = V(-d.z, 0, d.x);
+        const r = x.rep || x.staff.reporter, h = headOf(r), d = x.focus.clone().sub(r.pos).setY(0).normalize(), sd = V(-d.z, 0, d.x);
         o.pos.copy(r.pos).addScaledVector(d, -2.8 + 0.2 * u).addScaledVector(sd, 0.6); o.pos.y = r.pos.y + 1.6;
         o.look.copy(h).addScaledVector(sd, 0.55).addScaledVector(d, 2.0); o.look.y = h.y - 0.02; o.fov = 40; o.hand = 0.0022;
     },
     repWide: (x) => (o, u) => {
-        const r = x.staff.reporter, d = x.focus.clone().sub(r.pos).setY(0).normalize(), sd = V(-d.z, 0, d.x);
+        const r = x.rep || x.staff.reporter, d = x.focus.clone().sub(r.pos).setY(0).normalize(), sd = V(-d.z, 0, d.x);
         o.pos.copy(r.pos).addScaledVector(d, -6.5 + 0.8 * u).addScaledVector(sd, 1.6); o.pos.y = r.pos.y + 1.65;
         o.look.copy(r.pos).addScaledVector(d, 40); o.look.y = r.pos.y + 6; o.fov = 50; o.hand = 0.0022;
+    },
+    // ---- a field interview: the reporter and the subject side by side, the place behind them
+    subjMed: (x) => (o, u) => {
+        const r = x.rep || x.staff.reporter, c = x.staff.subject, h = headOf(c), d = x.focus.clone().sub(r.pos).setY(0).normalize(), sd = V(-d.z, 0, d.x);
+        o.pos.copy(r.pos).addScaledVector(d, -1.9 + 0.1 * u).addScaledVector(sd, 0.35); o.pos.y = h.y - 0.02;
+        o.look.copy(h).addScaledVector(d, 0.4); o.look.y = h.y - 0.08; o.fov = 30; o.hand = 0.0025;
+    },
+    subjTwo: (x) => (o, u) => {
+        const r = x.rep || x.staff.reporter, c = x.staff.subject, d = x.focus.clone().sub(r.pos).setY(0).normalize(), sd = V(-d.z, 0, d.x);
+        const m = headOf(r).clone().lerp(headOf(c), 0.5);
+        o.pos.copy(m).addScaledVector(d, -3.6 + 0.2 * u).addScaledVector(sd, -0.3); o.pos.y = m.y - 0.05;
+        o.look.copy(m).addScaledVector(d, 1.5); o.look.y = m.y - 0.15; o.fov = 42; o.hand = 0.0025;
     },
 };
 // shots for each speaker, by segment kind
@@ -87,8 +99,11 @@ const SHOTS = {
     press: ['pressFloor'],
     guest: ['callWeb'],
     reporter: ['repMed', 'repWide', 'repMed'],
+    sari: ['repMed', 'repWide', 'repMed'],
+    subject: ['subjMed', 'subjTwo', 'subjMed'],
 };
-const SET_OF = { anchor: 'studio', prof: 'studio', gov: 'press', press: 'press', guest: 'office', reporter: 'field' };
+const SET_OF = { anchor: 'studio', prof: 'studio', gov: 'press', press: 'press', guest: 'office', reporter: 'field', sari: 'field', subject: 'field' };
+const TALKERS = ['anchor', 'prof', 'gov', 'guest', 'reporter', 'sari', 'subject'];
 
 export class NewsDesk {
     constructor() {
@@ -152,6 +167,19 @@ export class NewsDesk {
             village: this.impacts > 0 && R && R.latest() && R.latest().village ? titleCase(String(R.latest().village.name).replace(/^(DESA|KOTA|KAMPUNG)\s+/i, '')) : this._village(W, P), war: !!W.war,
             greet: tod < 11 ? 'pagi' : tod < 15 ? 'siang' : tod < 18.5 ? 'sore' : 'malam',
             dist: `${Math.round(rd / 50) * 50} meter`,
+            ...this._extra(W),
+        };
+    }
+    _extra(W) {
+        const R = W.response, E = R && R.evacStats ? R.evacStats() : {}, S = W.civ ? W.civ.stats : {}, RS = R ? R.stats : {};
+        const live = this._live(W), n = live.length || 1, en = live.filter(m => m.enemy).length;
+        const nM = n === 1 ? 'satu rudal' : `${['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam'][n] || n} rudal`;
+        const ic = W.war && W.war.defense && W.war.defense.stats ? W.war.defense.stats.kills || 0 : 0;
+        return {
+            nM: nM.charAt(0).toUpperCase() + nM.slice(1), nEnemy: en,
+            intercept: ic > 0 ? `Sistem pertahanan udara dilaporkan berhasil mencegat ${ic} di antaranya.` : 'Belum ada informasi soal pencegatan.',
+            registered: E.registered || 0, gathering: E.gathering || 0, byCar: E.byCar || 0, busTrips: E.trips || 0, atCamp: E.atCamp || 0,
+            carried: S.carried || 0, covered: RS.covered || 0, wrecked: RS.wrecked || 0, damaged: RS.damaged || 0,
         };
     }
     _focusNow(W) {
@@ -187,7 +215,36 @@ export class NewsDesk {
             const F = this._figures(W);
             for (const l of seg.lines) l.text = l.text.replace(/\d+ meter/, F.dist);
             seg.village = F.village;
-        } else if (N.staff.reporter && !(this.mode === 'FIELD')) { N.staff.reporter.hidden = true; N.van.visible = false; }
+            seg.rep = N.staff.reporter; if (N.staff.sari) N.staff.sari.hidden = true; if (N.staff.subject) N.staff.subject.hidden = true;
+            this.crewAt = { p: N.staff.reporter.pos.clone(), kind: cop ? 'scene' : 'field', t };
+        } else if (seg.kind === 'embed' || seg.kind === 'posko') {
+            const R = W.response, I = R ? R.latest() : null;
+            let at, f;
+            if (seg.kind === 'embed') {
+                // beside the SAR truck at the scene, the team working behind
+                const sar = I ? I.units.find(v => v.kind === 'sar' && v.onScene && !v.wrecked) || I.units.find(v => v.onScene && !v.wrecked) : null;
+                f = (I ? I.p : this._focusNow(W)).clone();
+                const base = sar ? sar.pos.clone() : f.clone().add(V(60, 0, 60));
+                const d = base.clone().sub(f).setY(0).normalize();
+                at = base.clone().addScaledVector(d, 6).add(V(-d.z * 4, 0, d.x * 4));
+                seg.rep = N.staff.reporter; if (N.staff.sari) N.staff.sari.hidden = true;
+                N.dressSubject('sar', SUBJECTS.sar); seg.subject = SUBJECTS.sar;
+                this.crewAt = { p: at.clone(), kind: 'scene', t };
+            } else {
+                // at the camp: the registration desk and the tents behind
+                const sp = R ? R.fac.spots : null;
+                const reg = sp ? sp.register : V(-255, 0, 290);
+                f = sp ? sp.poskoIn.clone() : reg.clone().add(V(0, 0, 20));
+                const d = reg.clone().sub(f).setY(0).normalize();
+                at = reg.clone().addScaledVector(d, 7).add(V(-d.z * 3, 0, d.x * 3));
+                seg.rep = N.staff.sari; N.staff.reporter.hidden = true;
+                N.dressSubject('warga', SUBJECTS.warga); seg.subject = SUBJECTS.warga;
+                this.sariAt = at.clone(); this.lastPosko = t;
+            }
+            f.y = gnd(f.x, f.z); this.focus = f.clone();
+            N.placeInterview(seg.rep, at, f, N.staff.subject);
+            seg.village = this._figures(W).village;
+        } else if (N.staff.reporter && !(this.mode === 'FIELD')) { N.hideField(); }
         // a new story opens on the wide shot of the studio
         seg.opening = seg.story !== this.openedStory; this.openedStory = seg.story;
         this.shotName = null; this.shot = null;
@@ -201,6 +258,8 @@ export class NewsDesk {
             const F = this._figures(W), g = seg.guest;
             if (g) Object.assign(F, { gname: g.name.replace(/,.*$/, ''), grole: g.role.replace(/,.*$/, '').toLowerCase(), call: g.call });
             if (seg.village) F.village = seg.village;
+            if (L.subj && SUBJECTS[L.subj]) { seg.subject = SUBJECTS[L.subj]; N.dressSubject(L.subj, seg.subject); }
+            if (seg.subject) Object.assign(F, { sname: seg.subject.name.replace(/\S+/g, w => w[0] + w.slice(1).toLowerCase()), srole: fill(seg.subject.role, F).toLowerCase() });
             L.text = fill(L.raw, F);
         }
         const c = N.staff[who] || null;
@@ -211,10 +270,14 @@ export class NewsDesk {
         const firstTime = !seg.seenWho.has(who) && who !== 'press' && !(who === 'anchor' && (this._anchorNamed === this.storyN || seg.kind === 'breaking'));
         seg.seenWho.add(who);
         if (who === 'anchor' && firstTime) this._anchorNamed = this.storyN;
-        const person = who === 'guest' ? { name: seg.guest ? seg.guest.name : '', role: seg.guest ? seg.guest.role : '' } : PEOPLE[who];
+        const person = who === 'guest' ? { name: seg.guest ? seg.guest.name : '', role: seg.guest ? seg.guest.role : '' } : who === 'subject' ? { name: seg.subject.name, role: fill(seg.subject.role, { village: seg.village || '' }) } : PEOPLE[who];
         let role = person.role;
-        if (who === 'reporter') role = `Reporter KBN · Melaporkan dari ${seg.village || this._figures(W).village}`;
-        if (firstTime) this.plate = { name: person.name, role, t0: t, dur: 6.5 };
+        if (who === 'reporter') role = seg.kind === 'embed' ? 'Reporter KBN · Liputan Khusus bersama Tim SAR' : `Reporter KBN · Melaporkan dari ${seg.village || this._figures(W).village}`;
+        if (who === 'sari') role = 'Reporter KBN · Melaporkan dari Posko Pengungsian';
+        // a new interviewee gets their own name super
+        if (who === 'subject' && this._subjNamed !== person.name) { this._subjNamed = person.name; seg.seenWho.delete('subject'); }
+        const fresh = firstTime || (who === 'subject' && !this.plate);
+        if (fresh) this.plate = { name: person.name, role, t0: t, dur: 6.5 };
         this.cc = { who, label: who === 'press' ? 'WARTAWAN' : '', text: L.text, t0: t };
         this._cue(L, who, W, t);
         // who is talking, who is listening (and turns to the speaker)
@@ -245,7 +308,7 @@ export class NewsDesk {
     get gfxFull() { return !!(this.gfxOn && !this.gfxOn.wall && this.mode === 'LIVE'); }
     _talking(who) {
         const N = this.N, S = N.staff;
-        for (const k of ['anchor', 'prof', 'gov', 'guest', 'reporter']) { const c = S[k]; if (c && c.script) c.script.talk = k === who; }
+        for (const k of TALKERS) { const c = S[k]; if (c && c.script) c.script.talk = k === who; }
         // the anchor and the studio guest turn to each other while they talk
         const ex = this.seg && this.seg.kind === 'expert';
         if (S.anchor) S.anchor.yawWant = ex && who === 'prof' ? Math.PI + 0.42 : ex && who === 'anchor' && Math.random() < 0.6 ? Math.PI + 0.3 : Math.PI;
@@ -258,7 +321,7 @@ export class NewsDesk {
         const name = pick(choices.length ? choices : list);
         const prevSet = this.shot ? this.shot.set : null;
         this.shotName = name;
-        this.shot = { name, fn: CAMS[name]({ staff: N.staff, focus: this.focus }), t: 0, dur: rnd(4.5, 7), set: SET_OF[who], seed: Math.random() * 50 };
+        this.shot = { name, fn: CAMS[name]({ staff: N.staff, focus: this.focus, rep: seg.rep || null }), t: 0, dur: rnd(4.5, 7), set: SET_OF[who], seed: Math.random() * 50 };
         if (who === 'guest' || prevSet === 'office') this.fx.glitch = Math.max(this.fx.glitch, 0.45);
         N.setLight(SET_OF[who] === 'field' ? 'studio' : SET_OF[who]);
     }
@@ -278,7 +341,22 @@ export class NewsDesk {
         if (this.ownLaunch && !this.ownLaunch.m.alive) this.ownLaunch = null;
         if (this.first) { this.first = false; if (live.length) { this._startField(W, t, live); fresh = null; } }
         const cool = W.war && t - this.lastFieldEnd < 30;
-        if (fresh && !cool && (this.mode === 'LIVE' || this.mode === 'REPLAY') && !(this.seg && this.seg.kind === 'breaking')) this._startBreaking(W, t, live, fresh);
+        // the newsroom needs a moment: the alert reaches the producer, the producer talks into the
+        // anchor's earpiece, she stops mid-sentence and glances off camera, then breaks in
+        const canBreak = (this.mode === 'LIVE' || this.mode === 'REPLAY') && !(this.seg && this.seg.kind === 'breaking');
+        if (fresh && !cool && canBreak && !this.pendingBreak) {
+            const urgent = this.mode === 'REPLAY' || live.some(m => tti(m) < 12);
+            this.pendingBreak = { m: fresh, at: t + (urgent ? 0.7 : rnd(2.8, 5.5)) };
+        }
+        if (this.pendingBreak && canBreak) {
+            const PB = this.pendingBreak, urgent = live.some(m => tti(m) < 9);
+            if (!PB.ear && t > PB.at - 1.5 && this.mode === 'LIVE') {
+                PB.ear = true; N.silence(); this.cc = null; this.gfxOn = null;
+                if (N.staff.anchor) { N.staff.anchor.yawWant = Math.PI + 0.55; if (N.staff.anchor.script) N.staff.anchor.script.talk = false; }
+                if (this.lastWho !== 'anchor') { this.lastWho = 'anchor'; this._cut('anchor', this.seg || { kind: 'anchor', lines: [] }, t); }
+            }
+            if (t >= PB.at || urgent) { this.pendingBreak = null; this._startBreaking(W, t, live, PB.m, { interrupt: this.mode === 'LIVE' && !!this.seg }); }
+        } else if (this.pendingBreak && this.mode === 'FIELD') this.pendingBreak = null;
 
         if (this.mode === 'FIELD') this._fieldUpdate(dt, t, W, cam, live);
         else if (this.mode === 'REPLAY') this._replayUpdate(dt, t, W, cam);
@@ -286,6 +364,8 @@ export class NewsDesk {
 
         const F = this.fx;
         F.fade = Math.max(0, F.fade - dt / 0.6); F.glitch = Math.max(0, F.glitch - dt / 0.3); F.slow = 1; F.duck = 1; F.mono = 0; F.bars = 0;
+        if (this.mode === 'FIELD') { F.blur = this.out.blur || 0; F.expo = this.out.expo || 1; F.lost = this.out.lost ? 1 : 0; } else { F.blur = 0; F.expo = 1; F.lost = 0; }
+        if (this.choppyT && t < this.choppyT) F.glitch = Math.max(F.glitch, 0.35 + 0.3 * Math.abs(Math.sin(t * 13)));
         // no film score on a news channel: only a low bed under the breaking news package
         const bed = this.seg && this.seg.kind === 'breaking' ? 0.3 : 0;
         this.score.tension = lerp(this.score.tension, bed, 1 - Math.exp(-dt * 1.2)); this.score.riser = 0;
@@ -329,13 +409,16 @@ export class NewsDesk {
             const done = seg.voiced ? (N.spokeDone && seg.lt > 0.6) || seg.lt > seg.ld * 2.2 : seg.lt >= seg.ld;
             if (done) { seg.gap += dt; if (seg.gap > 0.35) this._nextLine(W, t); }
         }
-        if (seg.done) { this._talking(null); this.cc = null; this.gfxOn = null; }
+        if (seg.done && seg.kind !== 'breaking') { this._talking(null); this.cc = null; this.gfxOn = null; }
         if (this.gfxOn && this.gfx.D && Math.floor(t * 2) !== this._gfxTick) { this._gfxTick = Math.floor(t * 2); const D = this._figures(W); Object.assign(this.gfx.D, { vehicles: D.vehicles, amb: D.amb, police: D.police, sar: D.sar, army: D.army, damkar: D.damkar, bus: D.bus, evacN: D.evacN, toHosp: D.toHosp, trips: D.trips }); }
         // breaking news: go to the field when the announcement is done, or when it is about to land
         const climbing = this.ownLaunch && this.ownLaunch.m.alive && this.ownLaunch.m.vel && this.ownLaunch.m.vel.y > 0;
+        // the control room is not instant: a beat of the anchor waiting for the picture, sometimes longer
+        if (seg.kind === 'breaking' && seg.done && seg.waitT == null) seg.waitT = t + (Math.random() < 0.45 ? rnd(1.2, 2.4) : rnd(0.2, 0.6));
+        if (seg.kind === 'breaking' && seg.done && t < seg.waitT && !live.some(m => tti(m) < 7)) { this._talking(null); if (N.staff.anchor) N.staff.anchor.yawWant = Math.PI + 0.35; this.cc = null; this._camStudio(dt, cam, seg); return; }
         if (seg.kind === 'breaking' && (seg.done || (seg.t > 4 && (climbing || live.some(m => tti(m) < 9))))) { this._startField(W, t, live); return; }
         this.loc = seg.kind === 'breaking' ? 'LANGSUNG · STUDIO KBN' : this._locFor(this.lastWho, seg);
-        this.src = this.lastWho === 'guest' ? 'SAMBUNGAN VIDEO' : '';
+        this.src = this.lastWho === 'guest' ? 'SAMBUNGAN VIDEO' : seg.kind === 'embed' && this.lastWho !== 'anchor' ? 'KAMERA KBN · BERSAMA TIM SAR' : '';
         this.call = this.lastWho === 'guest';
         this.live = this.lastWho === 'guest' ? '' : 'LANGSUNG';
         this._camStudio(dt, cam, seg);
@@ -344,7 +427,9 @@ export class NewsDesk {
     _locFor(who, seg) {
         if (who === 'gov' || who === 'press') return 'LANGSUNG · GEDUNG KEMENTERIAN PERTAHANAN';
         if (who === 'guest') return `SAMBUNGAN VIDEO · ${seg.guest ? seg.guest.call.toUpperCase() : ''}`;
-        if (who === 'reporter') return `LANGSUNG · ${String(seg.village || '').toUpperCase()}`;
+        if (seg.kind === 'embed') return `LIPUTAN KHUSUS · BERSAMA TIM SAR GABUNGAN · ${String(seg.village || '').toUpperCase()}`;
+        if (seg.kind === 'posko') return 'LANGSUNG · POSKO PENGUNGSIAN SELATAN';
+        if (who === 'reporter' || who === 'subject') return `LANGSUNG · ${String(seg.village || '').toUpperCase()}`;
         return 'LANGSUNG · STUDIO KBN';
     }
     _camStudio(dt, cam, seg) {
@@ -363,14 +448,25 @@ export class NewsDesk {
     }
 
     // ------------------------------------------------------------ breaking / field / replay
-    _startBreaking(W, t, live, m) {
+    _startBreaking(W, t, live, m, opts = {}) {
         const N = this.N, F = this._figures(W);
         F.war = !!W.war || !!m.enemy;
         N.replay.stop(); this.replayPlaying = false; N.silence(); this.gfxOn = null;
-        const seg = { kind: 'breaking', lines: breakingLines(F), story: -1 };
+        // where is our crew right now? That decides how this is covered
+        let P = null, best = 1e9;
+        for (const mm of live) { const T = targetOf(mm); if (T) { const k = tti(mm); if (k < best || !P) { best = k; P = T; } } }
+        const cp = this.crewAt && t - this.crewAt.t < 600 && !N.staff.reporter.hidden ? this.crewAt : this.crewAt && t - this.crewAt.t < 600 ? this.crewAt : null;
+        const sariHere = this.sariAt && this.lastPosko && t - this.lastPosko < 240;
+        let crew = 'far';
+        if (sariHere && (!cp || this.lastPosko > cp.t)) crew = 'posko';
+        else if (cp && P) { const d = Math.hypot(cp.p.x - P.x, cp.p.z - P.z); crew = d < 520 ? 'near' : d < 2300 ? 'here' : 'far'; }
+        this.crewMode = crew; this.breakP = P ? P.clone() : null;
+        F.village = P ? this._village(W, P) : F.village;
+        const seg = { kind: 'breaking', lines: breakingLines(F, { interrupt: opts.interrupt, crew }), story: -1 };
         this.queue = []; this.mode = 'LIVE'; this.lastWho = null;
         this._startSeg(seg, W, t);
-        this.headline = F.war ? 'SIRENE BERBUNYI, RUDAL MENGARAH KE WILAYAH KITA' : 'PELUNCURAN RUDAL TERDETEKSI DARI WILAYAH SELATAN';
+        this.confirmed = false;
+        this.headline = 'INFORMASI AWAL: ' + (F.war ? 'RUDAL DILAPORKAN MENGARAH KE WILAYAH ' + String(F.village).toUpperCase() : 'PELUNCURAN RUDAL TERPANTAU DARI WILAYAH SELATAN');
         this.newsSting = t; this.events.push({ n: 'sting', d: 0 }); this.fx.glitch = 0.6; this.cc = null; this.plate = null;
         this.breakM = m; this.breakT = t;
     }
@@ -387,27 +483,56 @@ export class NewsDesk {
         // our own round, still climbing: the crew outside the base has it
         const OL = this.ownLaunch && this.ownLaunch.m.alive && this.ownLaunch.m.vel && this.ownLaunch.m.vel.y > 0 ? this.ownLaunch : null;
         const own = OL ? OL.m : null;
-        this.crew.deploy(W, N, P, OL ? OL.p.clone().setY(gnd(OL.p.x, OL.p.z)) : null, own);
+        const mode = this.crewMode || 'far'; this.crewMode = null;
+        const frk = mode === 'posko' ? 'sari' : 'reporter'; this.frk = frk;
+        const repC = N.staff[frk];
+        if (frk === 'sari') N.staff.reporter.hidden = true; else if (N.staff.sari) N.staff.sari.hidden = true;
+        if (N.staff.subject) N.staff.subject.hidden = true;
+        const dFar = this.crewAt ? Math.hypot(this.crewAt.p.x - P.x, this.crewAt.p.z - P.z) : 3000;
+        const at = mode === 'posko' ? this.sariAt : mode === 'near' || mode === 'here' ? this.crewAt.p : null;
+        const repReady = mode === 'far' ? t + clamp(dFar / 24, 14, 36) : t;
+        // the helicopter: up already if it flew in the last few minutes, otherwise it needs to take off
+        const heliReady = this.heliUntil > t ? t : t + rnd(22, 38); this.heliUntil = Math.max(this.heliUntil || 0, heliReady) + 240;
+        this.crew.deploy(W, N, P, OL ? OL.p.clone().setY(gnd(OL.p.x, OL.p.z)) : null, own, { rep: repC, at, repReady, heliReady, near: mode === 'near', t });
+        this.fieldMode = mode; this.repReady = repReady; this.arrivedSaid = mode !== 'far';
         this.launchT = own ? t : -99;
         N.setLight('studio');
         this.fx.glitch = 0.7;
         // what is said over the field pictures
         const F = this._figures(W);
         this.liveQ = [];
+        F.rcall = frk === 'sari' ? 'Sari' : 'Andi';
         if (own) this.liveQ.push({ who: 'anchor', text: lineOf(LIVE.base, F), at: t + 0.6 });
-        this.liveQ.push({ who: 'reporter', text: lineOf(LIVE.start, F), at: t + (own ? 6.5 : 1.0) });
+        // the reporter answers after the satellite delay; sometimes the line breaks up
+        const first = mode === 'near' ? lineOf(LIVE.near, F) : mode === 'posko' ? lineOf(LIVE.posko, F) : mode === 'here' ? lineOf(LIVE.here, F) : lineOf(LIVE.phone, F);
+        if (mode === 'far' && !own) this.liveQ.push({ who: 'anchor', text: lineOf(LIVE.ask, F), at: t + 1.2 });
+        const choppy = Math.random() < 0.3 && mode !== 'near';
+        this.liveQ.push({ who: 'reporter', text: first, at: t + (own ? 6.5 : 1.0), gap: rnd(1.1, 2.0), choppy, phone: mode === 'far' });
+        if (choppy) {
+            this.liveQ.push({ who: 'anchor', text: lineOf(LIVE.choppy, F), at: t, gap: 0.4 });
+            this.liveQ.push({ who: 'reporter', text: first.split(/(?<=[.!?])\s/)[0] + ' Kami akan terus memantau.', at: t, gap: rnd(1.2, 1.8), phone: mode === 'far' });
+        }
+        this.confirmAt = t + rnd(10, 16); this.lostSaid = 0; this.rcall = F.rcall;
         this.saidSoon = false; this.saidBlast = false; this.saidAfter = 0; this.liveSpeaking = null; this.respSaid = {};
         this.village = F.village;
         if (N.staff.reporter) N.staff.reporter.helmetOn = true;
     }
-    _say(who, text, t) {
-        const N = this.N, c = N.staff[who];
+    _who(who) { return who === 'reporter' ? (this.frk || 'reporter') : who; }
+    _say(who, text, t, q = {}) {
+        const N = this.N, k = this._who(who), c = N.staff[k];
         N.speak(text, c); this.liveSpeaking = { who, t0: t, dur: estDur(text) };
-        this._talkingField(who);
-        this.cc = { who, label: '', text, t0: t };
-        if (who === 'reporter' && !this.repNamed) { this.repNamed = true; this.plate = { name: PEOPLE.reporter.name, role: `Reporter KBN · Melaporkan langsung dari ${this.village}`, t0: t, dur: 6.5 }; }
+        this._talkingField(k);
+        let cc = text;
+        if (q.choppy) { const w = text.split(' '); const i = Math.max(3, Math.floor(w.length * 0.4)); cc = w.slice(0, i).join(' ') + ' — (suara terputus) — ' + w.slice(i + 3).join(' '); this.choppyT = t + estDur(text); }
+        this.cc = { who, label: q.phone ? 'VIA TELEPON' : '', text: cc, t0: t };
+        this.phoneOn = !!q.phone;
+        if (who === 'reporter' && !this.repNamed) {
+            this.repNamed = true;
+            const where = this.fieldMode === 'posko' ? 'Posko Pengungsian' : this.village;
+            this.plate = { name: PEOPLE[k].name, role: q.phone ? `Reporter KBN · Melaporkan via telepon, dalam perjalanan ke ${this.village}` : `Reporter KBN · Melaporkan langsung dari ${where}`, t0: t, dur: 6.5 };
+        }
     }
-    _talkingField(who) { const S = this.N.staff; for (const k of ['anchor', 'prof', 'gov', 'guest', 'reporter']) { const c = S[k]; if (c && c.script) c.script.talk = k === who; } }
+    _talkingField(who) { const S = this.N.staff; for (const k of TALKERS) { const c = S[k]; if (c && c.script) c.script.talk = k === who; } }
     _fieldUpdate(dt, t, W, cam, live) {
         const N = this.N, C = this.crew;
         if (this.blastT > this.fieldBlast0 && !this.fieldImpact) { this.fieldImpact = true; this.fieldBlastT = this.blastT; N.replay.keep = this.blastT; }
@@ -418,35 +543,53 @@ export class NewsDesk {
         const since = this.fieldImpact ? t - this.fieldBlastT : 99;
         this.out = C.update({ t, dt, since, blastP: this.fieldImpact ? this.lastBlastP : null, tti: soon, track, launchT: this.launchT, response: W.response }, cam);
         // the reporter reacts: he turns to look when it hits
-        const r = N.staff.reporter;
+        const r = N.staff[this.frk || 'reporter'];
         if (r && r.script) r.script.face = since < 5 ? this.lastBlastP : since < 30 ? r.pos.clone().multiplyScalar(2).sub(C.P) : null;
+        const F0 = () => Object.assign(this._figures(W), { rcall: this.rcall, village: this.village });
+        // the crew that was far away gets there
+        if (!this.arrivedSaid && t >= this.repReady) { this.arrivedSaid = true; this.repNamed = false; this.liveQ.push({ who: 'reporter', text: lineOf(LIVE.arrive, F0()), at: t + 0.5 }); }
+        // confirmation from the ministry, read by the anchor over the pictures
+        if (!this.confirmed && t > this.confirmAt) { this.confirmed = true; this.liveQ.push({ who: 'anchor', text: lineOf(this.fieldImpact ? BREAK.confirmAfter : BREAK.confirm, F0()), at: t, gap: 0.5 }); this.headline = (this.fieldImpact ? 'KEMHAN: LEDAKAN DI ' + String(this.village).toUpperCase() + ' AKIBAT SERANGAN RUDAL' : 'KEMHAN KONFIRMASI SERANGAN RUDAL KE WILAYAH ' + String(this.village).toUpperCase()); }
+        // the crew's camera went down: silence in the studio, then the anchor, then the crew comes back
+        if (C.lost && !this._lostCut) { this._lostCut = true; N.silence(); this.cc = null; this.liveQ = []; this._talkingField(null); }
+        if (!C.lost) this._lostCut = false;
+        if (C.lost && this.lostSaid === 0 && t - C.lostT > 1.1) { this.lostSaid = 1; N.silence(); this.liveQ = [{ who: 'anchor', text: lineOf(LIVE.lost, F0()), at: t }]; }
+        if (!C.lost && this.lostSaid === 1 && C.backT && t > C.backT + 2) { this.lostSaid = 2; this.repNamed = true; this.liveQ.push({ who: 'reporter', text: lineOf(LIVE.back, F0()), at: t, gap: 1.2 }, { who: 'anchor', text: lineOf(LIVE.relief, F0()), at: t, gap: 0.6 }); }
         // live commentary
         if (!this.saidSoon && soon < 7 && t - this.fieldT0 > 2) { this.saidSoon = true; this.liveQ.push({ who: 'reporter', text: lineOf(LIVE.soon, this._figures(W)), at: t }); }
-        if (this.fieldImpact && !this.saidBlast && since > 0.6) { this.saidBlast = true; this.liveQ = [{ who: 'reporter', text: lineOf(LIVE.blast, this._figures(W)), at: t }]; }
-        if (this.fieldImpact && this.saidBlast && this.saidAfter < 2 && since > 5 + this.saidAfter * 4.5) { this.liveQ.push({ who: 'reporter', text: LIVE.after[this.saidAfter], at: t }); this.saidAfter++; }
+        if (this.fieldImpact && !this.saidBlast && since > 0.6 && !C.knockPending) { this.saidBlast = true; if (!C.lost) this.liveQ = [{ who: 'reporter', text: lineOf(LIVE.blast, this._figures(W)), at: t, phone: t < this.repReady }]; }
+        if (this.fieldImpact && this.saidBlast && !C.lost && this.lostSaid !== 1 && this.saidAfter < 2 && since > 5 + this.saidAfter * 4.5) { this.liveQ.push({ who: 'reporter', text: LIVE.after[this.saidAfter], at: t, phone: t < this.repReady }); this.saidAfter++; }
         // the responders arriving, as the reporter sees them
         if (this.fieldImpact && W.response) {
             const sc = W.response.sceneCount(), seen = this.respSaid || (this.respSaid = {});
             for (const [k, txt] of LIVE.resp) if (sc[k] > 0 && !seen[k]) { seen[k] = true; this.liveQ.push({ who: 'reporter', text: txt, at: t }); break; }
         }
         const busy = this.liveSpeaking && (N.speaking || t - this.liveSpeaking.t0 < this.liveSpeaking.dur);
-        if (this.liveQ.length && this.liveQ[0].at <= t && (!busy || this.liveQ[0].text.startsWith('Ledakan') || this.liveQ[0].text.includes('ledakan baru saja'))) { const q = this.liveQ.shift(); this._say(q.who, q.text, t); }
-        if (!busy && this.liveSpeaking) { this._talkingField(null); if (t - this.liveSpeaking.t0 > this.liveSpeaking.dur + 1) this.cc = null; }
+        const endT = this.liveSpeaking ? Math.max(this.liveSpeaking.t0 + this.liveSpeaking.dur, this.liveSpeaking.endT || 0) : -99;
+        if (!busy && this.liveSpeaking && !this.liveSpeaking.endT) this.liveSpeaking.endT = t;
+        const q0 = this.liveQ[0], urgentQ = q0 && (q0.text.startsWith('Ledakan') || q0.text.includes('ledakan baru saja'));
+        const lostNow = C.lost && q0 && q0.who === 'reporter';
+        if (q0 && q0.at <= t && !lostNow && ((!busy && t - (this.liveSpeaking ? this.liveSpeaking.endT || endT : -99) >= (q0.gap || 0)) || urgentQ)) { const q = this.liveQ.shift(); this._say(q.who, q.text, t, q); }
+        if (!busy && this.liveSpeaking) { this._talkingField(null); if (t - this.liveSpeaking.t0 > this.liveSpeaking.dur + 1) { this.cc = null; this.phoneOn = false; } }
         // graphics
-        this.loc = this.fieldImpact ? `LANGSUNG · ${String(this.village).toUpperCase()}` : `LANGSUNG · ARAH ${String(this.village).toUpperCase()}`;
-        this.headline = this.fieldImpact ? `LEDAKAN GUNCANG ${String(this.village).toUpperCase()}, ASAP TEBAL MEMBUMBUNG` : this.headline;
-        this.src = C.label; this.live = 'LANGSUNG'; this.call = false;
+        this.loc = this.fieldMode === 'posko' ? 'LANGSUNG · POSKO PENGUNGSIAN SELATAN' : this.fieldImpact ? `LANGSUNG · ${String(this.village).toUpperCase()}` : `LANGSUNG · ARAH ${String(this.village).toUpperCase()}`;
+        if (this.fieldImpact && !this._hlImpact) { this._hlImpact = true; this.hlAt = t + rnd(3, 6); }
+        if (this._hlImpact && this.hlAt && t > this.hlAt) { this.hlAt = 0; this.headline = `LEDAKAN GUNCANG ${String(this.village).toUpperCase()}, ASAP TEBAL MEMBUMBUNG`; }
+        this.src = C.lost ? 'GAMBAR TERPUTUS · KAMI BERUSAHA MENYAMBUNGKAN KEMBALI' : C.label; this.live = 'LANGSUNG'; this.call = false;
         if (C.cutFlag) { C.cutFlag = false; }
         // back to the studio a while after the detonation (in a war the barrage never stops)
         const noM = live.length === 0;
         // stay while the responders are still racing to the scene (up to 45 s after the blast)
         const coming = W.response && W.response.list.some(v => v.sirens && v.moving && !v.civil && v.pos.distanceTo(C.P) < 2600);
-        const end = (this.fieldImpact && since > (coming && since < 45 ? 45 : noM ? 10 : 14)) || (!this.fieldImpact && noM && t - this.fieldT0 > 9) || t - this.fieldT0 > 70;
+        const end = !C.lost && this.lostSaid !== 1 && ((this.fieldImpact && since > (coming && since < 45 ? 45 : noM ? 10 : 14) + (this.lostSaid === 2 ? 8 : 0)) || (!this.fieldImpact && noM && t - this.fieldT0 > 9)) || t - this.fieldT0 > 80;
         if (end) this._endField(W, t);
     }
     _endField(W, t) {
         const N = this.N;
-        this.lastFieldEnd = t; this.repNamed = false;
+        this.lastFieldEnd = t; this.repNamed = false; this._hlImpact = false; this.phoneOn = false; this.choppyT = 0;
+        // the crew stays where it stood: the next breaking story finds it there
+        const rc = N.staff[this.frk || 'reporter'];
+        if (rc && !rc.hidden) { if (this.frk === 'sari') { this.sariAt = rc.pos.clone(); this.lastPosko = t; } else this.crewAt = { p: rc.pos.clone(), kind: 'field', t }; }
         this._talkingField(null); N.silence();
         if (N.staff.reporter) { N.staff.reporter.script.face = null; }
         this.out = { pos: V(), look: V(0, 0, -1), fov: 40, roll: 0, hand: 0, up: null, near: 0.05 };

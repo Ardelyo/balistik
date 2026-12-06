@@ -14,6 +14,7 @@ export const PEOPLE = {
     prof: { name: 'PROF. DR. HARYO WIBISONO', role: 'Pengamat Militer, Universitas Nusa Bangsa' },
     gov: { name: 'DIMAS ARYAPUTRA', role: 'Juru Bicara Kementerian Pertahanan' },
     reporter: { name: 'ANDI PRASETYO', role: 'Reporter KBN' },
+    sari: { name: 'SARI WULANDARI', role: 'Reporter KBN' },
     press: { name: '', role: '' },
 };
 
@@ -39,7 +40,7 @@ export const GUESTS = [
 
 const pick0 = (a) => a[Math.floor(Math.random() * a.length)];
 // lines that quote a live figure are only used once the world has it (no "0 ambulans")
-const NEEDS = ['amb', 'sar', 'damkar', 'police', 'army', 'bus', 'trips', 'toHosp', 'blocks', 'units', 'dead'];
+const NEEDS = ['amb', 'sar', 'damkar', 'police', 'army', 'bus', 'trips', 'toHosp', 'blocks', 'units', 'dead', 'carried', 'covered', 'wrecked', 'busTrips', 'registered', 'byCar', 'gathering'];
 let _F = null;
 const usable = (t) => typeof t !== 'string' || !_F || NEEDS.every(k => !t.includes(`{${k}}`) || Number(_F[k]) > 0);
 const pick = (a) => { const ok = a.filter(usable); return pick0(ok.length ? ok : a); };
@@ -292,15 +293,38 @@ function callSeg(ph, F, g) {
 }
 
 // ---------------------------------------------------------------- breaking, live commentary, replay
-const BREAK = {
+export const BREAK = {
     own: ['Pemirsa, kami interupsi sejenak program ini. Berita terkini: peluncuran rudal baru saja terdeteksi dari baterai di wilayah selatan.',
         'Pemirsa, kami sela siaran ini dengan berita terkini. Peluncuran rudal baru saja terpantau dari wilayah selatan.'],
     war: ['Pemirsa, kami interupsi siaran ini. Sirene peringatan berbunyi di sejumlah kota. Rudal dilaporkan mengarah ke wilayah kita.',
         'Berita terkini, pemirsa. Sistem peringatan dini mendeteksi rudal yang masuk ke wilayah kita. Warga diminta segera berlindung.'],
     next: ['Kita langsung ke gambar langsung dari kru kami di lapangan.', 'Kami hubungkan Anda dengan kamera kami di lokasi.'],
 };
-export function breakingLines(F) {
-    return [L('anchor', pick(F.war ? BREAK.war : BREAK.own)), L('anchor', pick(BREAK.next))].map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
+// the anchor is cut off mid-programme: a voice in her earpiece, a glance off camera, then the news.
+// The first facts are what the newsroom has in that minute: unconfirmed, a count, a direction.
+BREAK.interrupt = ['Mohon maaf, pemirsa, saya harus memotong. Kami baru saja menerima informasi dari ruang redaksi.',
+    'Pemirsa, maaf, kami sela sebentar. Ada informasi yang baru masuk ke meja redaksi kami.',
+    'Sebentar, pemirsa. Saya baru mendapat kabar dari produser kami.'];
+BREAK.unconf = ['Informasi ini masih sangat awal dan belum terkonfirmasi. {nM} terpantau, dan diperkirakan mengarah ke sekitar {village}.',
+    'Yang kami ketahui sejauh ini: {nM} terdeteksi bergerak ke arah {village}. Kami masih menunggu konfirmasi resmi.',
+    'Kami tegaskan, data ini belum diverifikasi. Laporan awal menyebut {nM}, dengan arah ke wilayah {village}.'];
+BREAK.crew = {
+    near: 'Kebetulan reporter kami, Andi Prasetyo, berada tidak jauh dari lokasi itu. Andi, apakah Anda bisa mendengar saya?',
+    posko: 'Rekan kami Sari Wulandari saat ini masih berada di posko pengungsian. Sari, apa yang terjadi di sana?',
+    here: 'Reporter kami Andi Prasetyo masih berada di sekitar lokasi kejadian sebelumnya. Andi, apa yang Anda lihat?',
+    far: 'Kru kami sedang bergerak ke lokasi. Sambil menunggu, kita lihat gambar dari kamera kami yang terdekat.',
+};
+BREAK.confirm = ['Pemirsa, Kementerian Pertahanan baru saja mengonfirmasi: {nM} memang mengarah ke wilayah {village}. Warga diminta segera berlindung.',
+    'Informasi terbaru: juru bicara Kemhan membenarkan adanya serangan ini. {intercept}',
+    'Update dari Kemhan: serangan dikonfirmasi. Warga {village} dan sekitarnya diminta menjauhi area terbuka.'];
+BREAK.confirmAfter = ['Pemirsa, Kementerian Pertahanan baru saja mengonfirmasi bahwa ledakan di {village} disebabkan oleh serangan rudal. {intercept}',
+    'Informasi terbaru: Kemhan membenarkan ledakan tadi berasal dari serangan rudal. Warga diminta menjauhi lokasi dan mengikuti arahan petugas.'];
+export function breakingLines(F, opts = {}) {
+    const out = [];
+    if (opts.interrupt) out.push(L('anchor', pick(BREAK.interrupt)));
+    out.push(L('anchor', pick(F.war ? BREAK.war : BREAK.own)), L('anchor', pick(BREAK.unconf)));
+    out.push(L('anchor', BREAK.crew[opts.crew] || pick(BREAK.next)));
+    return out.map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
 }
 // what the reporter says live over the field footage, by moment
 export const LIVE = {
@@ -317,6 +341,24 @@ export const LIVE = {
         'Warga berteriak, sebagian berlari menjauh. Sirene ambulans dan mobil polisi mulai terdengar.',
         'Kami akan tetap di posisi aman ini dan terus memperbarui informasi. Kembali ke studio.'],
 };
+// how the reporter speaks depends on where the crew is when it happens
+LIVE.ask = ['{rcall}, apakah Anda bisa mendengar saya? Apa yang terlihat dari posisi Anda?', '{rcall}, silakan. Apa situasi terkini di sana?'];
+LIVE.near = ['Ya Ratna... kami sangat dekat! Kami mendengar suaranya di atas kami, kami harus berlindung!',
+    'Ratna, ini sangat dekat dengan kami! Petugas meminta semua tiarap... kami tiarap sekarang!'];
+LIVE.posko = ['Ya Ratna, kami masih di posko pengungsian. Sirene terdengar dari sini, warga panik, ibu-ibu memeluk anaknya.',
+    'Ratna, di posko ini semua orang diminta merunduk. Relawan menenangkan para pengungsi, beberapa anak menangis.'];
+LIVE.here = ['Ya Ratna, kami masih di dekat lokasi ledakan sebelumnya. Petugas di sini berteriak meminta semua orang berlindung.',
+    'Ratna, dari sini kami melihat petugas SAR berhenti bekerja dan berlari mencari perlindungan.'];
+LIVE.phone = ['Ratna, saya melaporkan lewat telepon karena kami masih di jalan. Dari mobil kami melihat jejak asap di langit.',
+    'Ya Ratna, kami sedang menuju lokasi. Jalan mulai padat oleh warga yang keluar dari desa.'];
+LIVE.arrive = ['Ratna, kami baru saja tiba. Kami akan mencoba mendekat, tetapi polisi menahan kami di sini.',
+    'Kami sudah sampai, Ratna. Kami mengambil posisi aman di sini.'];
+LIVE.lost = ['Andi? Andi, apakah Anda masih bersama kami? ...Sepertinya kita kehilangan sambungan dengan Andi.',
+    'Andi... Andi? Kami kehilangan gambar dari lokasi. Kami berusaha menghubungi kembali kru kami.'];
+LIVE.back = ['Ratna... maaf, kami terjatuh tadi. Kami semua selamat, tetapi ledakannya sangat dekat. Debu di mana-mana.',
+    'Ratna, kami baik-baik saja. Kamera kami sempat jatuh. Ledakan itu terjadi tidak sampai satu kilometer dari kami.'];
+LIVE.relief = ['Syukurlah, Andi. Tolong jaga keselamatan Anda dan tim.', 'Andi, utamakan keselamatan. Jangan ambil risiko.'];
+LIVE.choppy = ['{rcall}, suara Anda putus-putus. Bisa diulangi?', 'Maaf {rcall}, sambungannya terputus-putus. Silakan diulangi.'];
 // the reporter calls each service as it reaches the scene
 LIVE.resp = [
     ['police', 'Ratna, mobil polisi baru saja tiba. Petugas langsung memasang garis pembatas dan menutup jalan.'],
@@ -331,6 +373,72 @@ export const REPLAY = {
     point: ['Perhatikan di bagian yang kami lingkari. Di titik inilah rudal menghantam.', 'Di sini terlihat jelas saat rudal jatuh, disusul kilatan dan gelombang ledakan.'],
 };
 export const lineOf = (arr, F) => fill(pick(arr), F);
+
+// ---------------------------------------------------------------- embedded with the SAR team
+// "Liputan khusus": Andi rides in with the SAR team and talks to their coordinator at the scene.
+const EMBED = {
+    intro: ['Pemirsa, kita saksikan liputan khusus. Reporter kami Andi Prasetyo ikut bersama tim SAR gabungan di lokasi. Andi, silakan.',
+        'Kami hubungkan dengan Andi Prasetyo yang sejak tadi mengikuti kerja tim SAR di lokasi ledakan. Andi?'],
+    open: ['Ya Ratna, saya bersama tim SAR gabungan yang sejak tadi menyisir puing-puing di {village}.',
+        'Terima kasih Ratna. Di belakang saya, petugas SAR masih memeriksa bangunan yang runtuh satu per satu.'],
+    body: ['Sejauh ini {carried} korban sudah dievakuasi dengan tandu ke ambulans. {covered} jenazah sudah ditutup kain dan ditandai.',
+        'Ada {amb} ambulans yang bolak-balik ke RSUD Utara. Total {toHosp} pasien sudah dibawa ke rumah sakit.',
+        '{wrecked} kendaraan hancur di sekitar lokasi. Petugas meminta warga tidak mendekat karena masih ada titik api.',
+        'Petugas bekerja dengan alat seadanya. Mereka mendengarkan dengan saksama, kalau-kalau ada suara dari bawah puing.'],
+    toSubj: ['Bersama saya ada {sname}, {srole}. Pak, bagaimana kondisi di lapangan saat ini?', 'Saya bersama {sname}. Pak, apa kendala terbesar tim saat ini?'],
+    subj: ['Kami fokus pada pencarian korban yang mungkin masih tertimbun. Setiap menit sangat berharga.',
+        'Kendalanya asap dan risiko ledakan susulan. Kami harus memastikan area aman sebelum masuk lebih dalam.',
+        'Kami sudah membagi tim menjadi beberapa sektor. Ambulans standby, korban luka berat langsung kami bawa.'],
+    ask: ['Apa pesan Bapak untuk warga yang mencari anggota keluarganya?', 'Sampai kapan pencarian ini akan dilakukan?'],
+    ans: ['Silakan melapor ke posko informasi keluarga. Jangan datang ke lokasi, itu berbahaya dan mengganggu kerja kami.',
+        'Kami akan bekerja sampai seluruh area tersisir, siang dan malam.'],
+    thanks: ['Terima kasih, Pak. Selamat bertugas.', 'Baik, terima kasih Pak.'],
+    signoff: ['Demikian liputan khusus dari lokasi bersama tim SAR gabungan. Andi Prasetyo, KBN, melaporkan dari {village}.',
+        'Itu tadi gambaran kerja tim SAR di lapangan. Kembali ke studio, Ratna.'],
+};
+export const SUBJECTS = {
+    sar: { name: 'HENDRA SAPUTRA', role: 'Koordinator Lapangan Tim SAR Gabungan', fem: false, age: 45,
+        outfit: { top: 'fieldvest', innerCol: 0xe0661f, text: 'SAR', hair: 'short', hairCol: 0x15110e, helmet: true, skin: 0x9e6a45, pants: 0x2a2f3a } },
+    posko: { name: 'WULAN PRATIWI', role: 'Koordinator Posko Pengungsian', fem: true, age: 38,
+        outfit: { top: 'fieldvest', innerCol: 0xf2f2f2, text: 'RELAWAN', hair: 'hijab', hijab: true, hijabCol: 0x2b5a3a, skin: 0xc8986f } },
+    warga: { name: 'SITI AMINAH', role: 'Warga {village}, Pengungsi', fem: true, age: 52,
+        outfit: { top: 'shirt', topCol: 0x7a4a5a, innerCol: 0x7a4a5a, hair: 'hijab', hijab: true, hijabCol: 0x3a2a3a, skin: 0xb88a62 } },
+};
+function embedSeg(F) {
+    _F = F; const S = SUBJECTS.sar, F2 = { ...F, sname: S.name.replace(/\b\w+/g, w => w[0] + w.slice(1).toLowerCase()), srole: S.role.toLowerCase() };
+    const [b1, b2] = pickN(EMBED.body.filter(usable).length >= 2 ? EMBED.body.filter(usable) : EMBED.body, 2), qi = Math.floor(Math.random() * EMBED.ask.length);
+    return [L('anchor', pick(EMBED.intro)), L('reporter', pick(EMBED.open)), L('reporter', b1), L('reporter', b2),
+        L('reporter', pick(EMBED.toSubj)), L('subject', pick(EMBED.subj)), L('reporter', EMBED.ask[qi]), L('subject', EMBED.ans[qi]),
+        L('reporter', pick(EMBED.thanks)), L('reporter', pick(EMBED.signoff))].map(l => ({ ...l, raw: l.text, text: fill(l.text, F2) }));
+}
+// ---------------------------------------------------------------- the camp: Sari at the posko
+const POSKO = {
+    intro: ['Kita beralih ke posko pengungsian. Di sana sudah ada rekan kami, Sari Wulandari. Sari, silakan.',
+        'Sementara itu, ribuan warga kini bertahan di posko pengungsian. Kita sapa Sari Wulandari di sana. Sari?'],
+    open: ['Ya Ratna, saya berada di posko pengungsian. Bus-bus evakuasi terus berdatangan membawa warga dari desa-desa di utara.',
+        'Terima kasih Ratna. Di belakang saya warga yang baru turun dari bus mengantre di meja pendataan.'],
+    body: ['Sejauh ini {busTrips} perjalanan bus sudah mengantar warga ke sini. {registered} pengungsi sudah terdata di meja pendataan.',
+        'Selain dengan bus, sedikitnya {byCar} warga mengungsi dengan kendaraan pribadi ke arah selatan.',
+        'Masih ada sekitar {gathering} warga yang menunggu bus di titik-titik kumpul. Polisi dan TNI mengatur antrean di sana.',
+        'Dapur umum sudah beroperasi. Tim medis memeriksa warga lansia dan anak-anak di tenda kesehatan.'],
+    toWarga: ['Saya bersama Ibu Siti, warga {village} yang baru saja tiba. Bu, bagaimana tadi saat harus meninggalkan rumah?',
+        'Ini Ibu Siti, salah satu pengungsi dari {village}. Bu, apa yang Ibu bawa saat mengungsi?'],
+    warga: ['Kami takut sekali, Mbak. Sirenenya bunyi, lalu petugas datang menyuruh kami kumpul di titik kumpul. Saya cuma sempat bawa tas ini.',
+        'Rumah kami tinggal begitu saja. Yang penting anak-anak selamat. Kami naik bus, berdesakan, tapi alhamdulillah sampai.'],
+    toCoord: ['Kita tanyakan juga kepada Ibu Wulan, koordinator posko. Bu, apa yang paling dibutuhkan saat ini?'],
+    coord: ['Kami butuh selimut, air bersih, popok bayi, dan obat-obatan. Tenda kami juga mulai penuh.',
+        'Yang paling mendesak air bersih dan tenaga medis. Kami juga membuka layanan informasi keluarga untuk warga yang terpisah.'],
+    thanks: ['Terima kasih, Bu.', 'Baik, terima kasih Ibu.'],
+    signoff: ['Demikian laporan dari posko pengungsian. Sari Wulandari, KBN.', 'Kembali ke studio, Ratna.'],
+};
+function poskoSeg(F) {
+    _F = F;
+    const pool = POSKO.body.filter(usable), [b1, b2] = pickN(pool.length >= 2 ? pool : POSKO.body.slice(3), 2);
+    return [L('anchor', pick(POSKO.intro)), L('sari', pick(POSKO.open)), L('sari', b1), L('sari', b2),
+        { ...L('sari', pick(POSKO.toWarga)), subj: 'warga' }, { ...L('subject', pick(POSKO.warga)), subj: 'warga' },
+        { ...L('sari', pick(POSKO.toCoord)), subj: 'posko' }, { ...L('subject', pick(POSKO.coord)), subj: 'posko' },
+        L('sari', pick(POSKO.thanks)), L('sari', pick(POSKO.signoff))].map(l => ({ ...l, raw: l.text, text: fill(l.text, F) }));
+}
 
 // ---------------------------------------------------------------- a story: segments in order
 // Each story is a short programme block: the anchor opens, then two items.
@@ -349,6 +457,9 @@ const AFTER = [
     ['PENGUNGSI', (F, G) => [['anchor', anchorOpen('after', F)], ['call', callSeg('after', F, G('bnpb')), G.last], ['field', fieldSeg('after', F)]]],
     ['ANALISIS', (F, G) => [['anchor', anchorOpen('after', F)], ['expert', expertSeg('after', F)], ['call', callSeg('after', F, G('jend')), G.last]]],
     ['KEMANUSIAAN', (F, G) => [['anchor', anchorOpen('after', F)], ['call', callSeg('after', F, G(pick(['ngo', 'bmkg', 'diplo']))), G.last], ['field', fieldSeg('after', F)]]],
+    ['TIM SAR', (F, G) => [['anchor', anchorOpen('after', F)], ['embed', embedSeg(F)], ['call', callSeg('after', F, G('rs')), G.last]]],
+    ['POSKO', (F, G) => [['anchor', anchorOpen('after', F)], ['posko', poskoSeg(F)], ['call', callSeg('after', F, G('ngo')), G.last]]],
+    ['EVAKUASI', (F, G) => [['anchor', anchorOpen('after', F)], ['posko', poskoSeg(F)], ['embed', embedSeg(F)]]],
 ];
 export function story(ph, F, last) {
     _F = F;
