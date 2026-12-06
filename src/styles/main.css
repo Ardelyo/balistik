@@ -740,3 +740,15 @@ body.cinema[data-cstyle="kbn"] #aid { display: none; }
 /* during a data board: no lower third over the figures, captions just above the ticker */
 body.kbn-gfx #kbn .k-lt { opacity: 0; }
 body.kbn-gfx #kbn .k-cc { bottom: calc(4% + 2.6em); }
+
+/* phone report: the reporter is still on the road, only his voice reaches the studio */
+#kbn .k-phone { position: absolute; right: 3.2%; top: 17%; display: none; align-items: center; gap: 12px; padding: 10px 16px 10px 12px;
+    background: rgba(8, 18, 40, 0.86); border-left: 4px solid #c8102e; color: #fff; font-family: inherit; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+#kbn .k-phone i { width: 34px; height: 34px; border-radius: 50%; background: #c8102e; position: relative; flex: none; }
+#kbn .k-phone i::after { content: ''; position: absolute; inset: 9px 11px; border: 3px solid #fff; border-radius: 3px 3px 9px 9px; border-top-width: 6px; animation: kphone 1.2s ease-in-out infinite; }
+#kbn .k-phone span { display: block; font-size: 11px; letter-spacing: .12em; color: #ffcf3a; font-weight: 800; }
+#kbn .k-phone b { display: block; font-size: 17px; letter-spacing: .03em; }
+#kbn .k-phone em { display: block; font-style: normal; font-size: 12px; opacity: .8; }
+body.kbn-phone #kbn .k-phone { display: flex; }
+@keyframes kphone { 50% { opacity: .35; } }
+@media (max-width: 700px) { #kbn .k-phone { top: 12%; right: 2%; padding: 6px 10px; } #kbn .k-phone b { font-size: 13px; } #kbn .k-phone em { display: none; } }

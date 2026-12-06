@@ -69,15 +69,21 @@ export class NewsCrew {
     }
 
     // place the crews for an incident at P (and at the launch site L, if it is ours)
-    deploy(W, N, P, L, launchM) {
+    deploy(W, N, P, L, launchM, opts = {}) {
         this.P.copy(P); this.L = L ? L.clone() : null; this.launchM = launchM || null;
-        this.jolts = []; this.blastSeen = null;
+        this.jolts = []; this.blastSeen = null; this.N = N; this.W = W;
+        this.repReady = opts.repReady ?? 0; this.heliReady = opts.heliReady ?? 0; this.near = !!opts.near;
+        this.lost = false; this.lostT = -99; this.backT = 0; this.knock = null; this.knockPending = false; this.repOkAfter = 0;
+        this.blastT = -99;
         this.tele = crewSpot(P, 1150, 1650);
         this.base = L ? crewSpot(L, 1300, 1700) : null;
         this.heliA = rnd(0, Math.PI * 2); this.heliR = rnd(1700, 2200); this.heliH = rnd(480, 650);
-        // the reporter's position with the place behind him
-        this.rep = N.placeReporter(P, W.batteryCenter);
-        this.reporter = N.staff.reporter;
+        // the reporter: where the crew already is, or (still on the road) nowhere yet
+        this.reporter = opts.rep || N.staff.reporter;
+        if (opts.at) N._putReporter(this.reporter, P, { x: opts.at.x, z: opts.at.z });
+        else if (this.repReady <= (opts.t || 0)) N.placeReporter(P, W.batteryCenter);
+        else { this.reporter.hidden = true; N.van.visible = false; this.placed = false; }
+        this.placed = !!opts.at || this.repReady <= (opts.t || 0);
         this.ops = {};
         this.feed = ''; this.feedT = 0; this.seq = 0;
         this.repDist = this.reporter ? this.reporter.pos.distanceTo(P) : 600;
@@ -151,7 +157,8 @@ export class NewsCrew {
     }
     _ok(name, ctx) {
         if (name === 'base') return !!(this.base && this.launchM && this.launchM.alive && ctx.t - ctx.launchT < 14);
-        if (name === 'rep' || name === 'shoulder') return !!this.reporter;
+        if (name === 'rep' || name === 'shoulder') return !!this.reporter && this.placed && !this.lost && ctx.t >= this.repOkAfter;
+        if (name === 'heli') return ctx.t >= this.heliReady;
         if (name === 'tele') return !!this.tele;
         if (name === 'road') return ctx.since > 3 && !!this._roadV(ctx);
         if (name === 'scene') return ctx.since > 12 && !!this._cop(ctx);
@@ -167,13 +174,18 @@ export class NewsCrew {
         const R = ctx.response, I = R && R.latest(); if (!I || I.p.distanceTo(this.P) > 400) return null;
         return I.units.find(v => v.kind === 'police' && v.onScene && !v.wrecked) || null;
     }
+    _arrive(ctx) {
+        if (this.placed || ctx.t < this.repReady) return;
+        this.placed = true; this.N.placeReporter(this.P, this.W.batteryCenter);
+        this.repDist = this.reporter.pos.distanceTo(this.P);
+    }
     _next(ctx) {
         const order = ctx.since < 99 ? ['rep', 'heli', 'road', 'tele', 'scene', 'shoulder', 'road', 'heli', 'scene'] : ['rep', 'tele', 'heli', 'shoulder', 'tele'];
         for (let k = 0; k < order.length; k++) {
             const n = order[(this.seq + k) % order.length];
             if (n !== this.feed && this._ok(n, ctx)) { this.seq = (this.seq + k + 1) % order.length; return n; }
         }
-        return 'heli';
+        return this._ok('heli', ctx) ? 'heli' : 'tele';
     }
     _cut(name, ctx) {
         this.feed = name; this.feedT = 0; this.cutFlag = true;
@@ -190,6 +202,11 @@ export class NewsCrew {
             this.sceneCam = { pos: p, c }; this.ops.scene = null;
         }
         this.dur = name === 'rep' ? rnd(7, 9.5) : name === 'base' ? rnd(6, 8) : rnd(5, 7.5);
+        // a human operator: after the cut he is not yet on the subject; he looks a little off,
+        // finds it, swings to it, and the focus hunts before it settles
+        this.cutT = ctx.t;
+        this.search = name !== 'rep' && name !== 'heli' && Math.random() < 0.75 ? { until: ctx.t + rnd(0.6, 1.8), yaw: (Math.random() < 0.5 ? -1 : 1) * rnd(0.12, 0.4), pitch: rnd(-0.08, 0.12) } : null;
+        this.hunt = name === 'heli' ? 0.4 : name === 'rep' ? 0.25 : 1;
         const f = this._feed(name, ctx);
         if (f && !this.ops[name]) this.ops[name] = { look: f.want.clone(), fov: f.fixedFov || fovFor(f.width * 2, f.pos.distanceTo(f.want)) };
         if (f && this.ops[name] && name !== 'heli') {
@@ -203,11 +220,19 @@ export class NewsCrew {
     update(ctx, cam) {
         const dt = ctx.dt;
         this.feedT += dt;
+        this._arrive(ctx);
+        if (ctx.blastP && ctx.blastP !== this.blastSeen) this.blastT = ctx.t;
+        // the crew's own camera was knocked over: black, then the control room goes to another camera
+        if (this.lost && ctx.t > this.lostUntil) { this.lost = false; this.backT = ctx.t; this.repOkAfter = ctx.t + 5; this._cut(this._ok('heli', ctx) ? 'heli' : 'tele', ctx); }
         // the control room: hold in the last seconds, cut to the field camera at the start
         const hold = ctx.tti < 6.5 || ctx.since < 3.8;
-        if (!this.feed) this._cut(this._ok('base', ctx) ? 'base' : this._ok('rep', ctx) && !hold ? 'rep' : 'tele', ctx);
-        else if (hold && (this.feed === 'rep' || this.feed === 'shoulder' || this.feed === 'base') && ctx.tti < 6.5) this._cut(this.tele && los(this.tele, V(this.P.x, gnd(this.P.x, this.P.z) + 20, this.P.z)) ? 'tele' : 'heli', ctx);
-        else if (!hold && this.feedT > this.dur) this._cut(this._next(ctx), ctx);
+        const repOk = this._ok('rep', ctx);
+        if (this.lost) { /* nothing to cut to until the control room reacts */ }
+        else if (!this.feed) this._cut(this._ok('base', ctx) ? 'base' : this.near && repOk ? 'shoulder' : repOk && !hold ? 'rep' : 'tele', ctx);
+        // a crew right under it stays on its own camera, turned to the sky: that is the picture
+        else if (hold && this.near && repOk && ctx.tti < 6.5 && this.feed !== 'shoulder' && !this.knock) this._cut('shoulder', ctx);
+        else if (hold && !this.near && (this.feed === 'rep' || this.feed === 'shoulder' || this.feed === 'base') && ctx.tti < 6.5) this._cut(this.tele && los(this.tele, V(this.P.x, gnd(this.P.x, this.P.z) + 20, this.P.z)) ? 'tele' : this._ok('heli', ctx) ? 'heli' : 'tele', ctx);
+        else if (!hold && this.feedT > this.dur && !this.knock) this._cut(this._next(ctx), ctx);
         else if (this.feed === 'base' && !this._ok('base', ctx) && this.feedT > 2) this._cut(this._next(ctx), ctx);
         // a detonation: every crew is jolted when the blast wave arrives
         if (ctx.blastP && ctx.blastP !== this.blastSeen) {
@@ -216,12 +241,29 @@ export class NewsCrew {
                 const p = k === 'tele' ? this.tele : k === 'base' ? this.base : this.reporter && this.reporter.pos;
                 if (p) this.jolts.push({ k, at: ctx.t + p.distanceTo(ctx.blastP) / 343, s: clamp(900 / Math.max(300, p.distanceTo(ctx.blastP)), 0.25, 1.4) });
             }
+            // close enough that the blast wave knocks the operator down
+            const rd = this.reporter && this.placed ? this.reporter.pos.distanceTo(ctx.blastP) : 1e9;
+            if (rd < 750 && (this.feed === 'shoulder' || this.feed === 'rep')) { this.knock = { at: ctx.t + rd / 343, u: 0, roll: (Math.random() < 0.5 ? -1 : 1) * rnd(1.1, 1.6) }; this.knockPending = true; }
             // the tele operator zooms out hard to catch the whole cloud
             if (this.ops.tele) this.ops.tele.punch = 1;
         }
         const f = this._feed(this.feed, ctx) || this._feed('heli', ctx);
         const op = this.ops[this.feed] || (this.ops[this.feed] = { look: f.want.clone(), fov: 30 });
-        op.look.lerp(f.want, 1 - Math.exp(-dt * f.lag));
+        // a round in the sky is not found at once: the operator scans where he expects it first
+        const m = ctx.track, onM = m && m.alive && f.want.distanceTo(m.pos) < 1;
+        if (onM) {
+            if (!op.foundAt || op.foundM !== m) { op.foundM = m; op.foundAt = ctx.t + rnd(1.2, 2.8); op.scan = V(rnd(-1, 1), rnd(-0.3, 0.6), rnd(-1, 1)).normalize(); }
+            if (ctx.t < op.foundAt) { const k = f.pos.distanceTo(m.pos) * 0.18; f.want.addScaledVector(op.scan, k).add(V(Math.sin(ctx.t * 1.7) * k * 0.3, Math.sin(ctx.t * 1.1) * k * 0.2, 0)); f.width *= 1.6; }
+        }
+        let lag = f.lag;
+        if (this.search) {
+            if (ctx.t < this.search.until) {
+                const d = f.want.clone().sub(f.pos), r = d.length(); d.applyAxisAngle(V(0, 1, 0), this.search.yaw); d.y += this.search.pitch * r;
+                f.want.copy(f.pos).add(d); lag *= 0.6;
+            } else { lag *= 3.2; if (ctx.t > this.search.until + 0.6) this.search = null; }
+        }
+        const prevDir = op.look.clone().sub(f.pos).normalize();
+        op.look.lerp(f.want, 1 - Math.exp(-dt * lag));
         const dist = f.pos.distanceTo(op.look);
         let wantFov = f.fixedFov || fovFor(f.width, dist);
         if (op.punch) { op.punch = Math.max(0, op.punch - dt * 0.35); wantFov = Math.min(55, wantFov * (1 + op.punch * 1.6)); }
@@ -233,7 +275,23 @@ export class NewsCrew {
         const o = this.out;
         o.pos.copy(f.pos); o.look.copy(op.look); o.fov = op.fov; o.up = null; o.near = 0.1;
         o.pos.y = Math.max(o.pos.y, gnd(o.pos.x, o.pos.z) + 1.2);
+        // motion blur on a whip pan; the focus hunting after a cut; auto-exposure after the flash
+        const w = op.look.clone().sub(f.pos).normalize().angleTo(prevDir) / Math.max(dt, 1e-3);
+        const zoomK = clamp(30 / Math.max(2, op.fov), 1, 8);
+        const u = ctx.t - (this.cutT || 0);
+        o.blur = clamp(w * zoomK * 0.25, 0, 1) + (this.hunt || 0) * 0.7 * Math.exp(-u * 2.2) * Math.abs(Math.sin(u * 7.5));
+        const sb = ctx.t - this.blastT;
+        o.expo = sb < 0 ? 1 : sb < 0.25 ? 1 + 1.8 * (1 - sb / 0.25) : 1 - 0.42 * Math.exp(-(sb - 0.25) * 1.1) * (1 - Math.exp(-(sb - 0.25) * 8));
+        o.lost = this.lost;
         cam.up.set(0, 1, 0); cam.position.copy(o.pos); cam.lookAt(o.look);
+        // knocked over: the camera drops and rolls, then the signal goes
+        if (this.knock && ctx.t > this.knock.at) {
+            const K = this.knock; K.u = Math.min(1, (ctx.t - K.at) / 0.7); this.knockPending = false;
+            const e = K.u * K.u;
+            cam.position.y = lerp(o.pos.y, gnd(o.pos.x, o.pos.z) + 0.3, e); cam.rotateZ(K.roll * e); cam.rotateX(0.5 * e);
+            o.blur = Math.max(o.blur, 0.8 * (1 - K.u * 0.5)); o.expo = 1.4 - 0.4 * K.u;
+            if (ctx.t - K.at > 0.95 && !this.lost) { this.lost = true; this.lostT = ctx.t; this.lostUntil = ctx.t + rnd(5, 7); this.knock = null; o.lost = true; }
+        }
         // the hand on the camera: tripods barely move, a shoulder rig breathes; the jolt kicks it
         this.handT += dt;
         const k = this.handT, h = f.hand * (f.fixedFov ? 1 : clamp(30 / Math.max(1, op.fov), 1, 6) * 0.5);
@@ -242,7 +300,7 @@ export class NewsCrew {
         if (f.gyro) cam.rotateZ(Math.sin(k * 0.3) * 0.004);
         // what the producer shows as the source
         const d = this.feed === 'heli' ? 0 : f.pos.distanceTo(this.P);
-        this.label = this.feed === 'heli' ? FEED_LABEL.heli : this.feed === 'rep' || this.feed === 'shoulder' || this.feed === 'scene' ? FEED_LABEL[this.feed] : `${FEED_LABEL[this.feed]} · ${kmText(d)} DARI LOKASI`;
+        this.label = this.lost ? '' : this.feed === 'heli' ? (ctx.t - this.heliReady < 8 && this.heliReady > 0 ? `${FEED_LABEL.heli} · BARU TIBA DI LOKASI` : FEED_LABEL.heli) : this.feed === 'rep' || this.feed === 'shoulder' || this.feed === 'scene' ? FEED_LABEL[this.feed] : `${FEED_LABEL[this.feed]} · ${kmText(d)} DARI LOKASI`;
         if (this.feed === 'base') this.label = `${FEED_LABEL.base} · ${kmText(f.pos.distanceTo(this.L))}`;
         return o;
     }

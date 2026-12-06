@@ -349,10 +349,10 @@ function buildWorld() {
     // residents feel every detonation (panic now; the shock itself arrives through the air-flow field)
     for (const k of ['detonate', 'buried', 'thermobaric']) {
         const f = explosions[k].bind(explosions);
-        explosions[k] = (p, ...a) => { const r = f(p, ...a); const o = a.find(x => x && typeof x === 'object' && x.W) || {}; const pw = clamp(Math.cbrt((o.W || 200) / 200), 0.6, 3); W.civ.onBlast(p, pw); const ok = a.find(x => x && typeof x === 'object' && !x.isVector3) || {}; if (ok.kind !== 'booster' && ok.kind !== 'bomblet' && (o.W || 200) > 60) W.response.onBlast(p, pw); return r; };
+        explosions[k] = (p, ...a) => { const r = f(p, ...a); const o = a.find(x => x && typeof x === 'object' && x.W) || {}; const pw = clamp(Math.cbrt((o.W || 200) / 200), 0.6, 3); W.civ.onBlast(p, pw); const ok = a.find(x => x && typeof x === 'object' && !x.isVector3) || {}; W.response.onBlast(p, pw, o.W || 200, ok.kind !== 'booster' && ok.kind !== 'bomblet' && (o.W || 200) > 60); return r; };
     }
-    { const f = nukes.detonate.bind(nukes); nukes.detonate = (p, kt, ...a) => { const r = f(p, kt, ...a); W.civ.onBlast(p, 12); W.response.onBlast(p, 12); return r; }; }
-    W.response = new Response(scene, targets, W.civ, { low: Q.name === 'low' });
+    { const f = nukes.detonate.bind(nukes); nukes.detonate = (p, kt, ...a) => { const r = f(p, kt, ...a); W.civ.onBlast(p, 12); W.response.onBlast(p, 12, kt * 1e6); return r; }; }
+    W.response = new Response(scene, targets, W.civ, { low: Q.name === 'low', explosions });
     W.civ.populate();
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
@@ -1008,6 +1008,8 @@ function kbnFrame() {
     B.toggle('kbn-replay', D.mode === 'REPLAY' && !!D.replayPlaying);
     B.toggle('kbn-field', D.mode === 'FIELD');
     B.toggle('kbn-breaking', D.flag === 'BERITA TERKINI');
+    B.toggle('kbn-phone', !!D.phoneOn && D.mode === 'FIELD');
+    if (D.phoneOn) { const pn = root.querySelector('.k-phone b'); const nm = D.frk === 'sari' ? 'SARI WULANDARI' : 'ANDI PRASETYO'; if (pn && pn.textContent !== nm) pn.textContent = nm; }
     // data boards: full screen over the programme, or on the studio wall
     const gOn = !!D.gfxOn;
     if (gOn) D.gfx.draw(state.elapsed, D.gfxFull ? $('kbn-gfx') : null);
@@ -1073,9 +1075,10 @@ function postFx() {
     if (W.rig.mode === 'NEWS') {
         // a news channel: broadcast video, nothing filmic; a short glitch on a feed change
         const D = W.rig.desk.fx;
-        Object.assign(_fx, { cine: 0, mono: 0, bars: 0, dash: 0, phone: 0, cctv: 0, nosig: 0, news: 1, fade: D.fade, glitch: D.glitch });
+        Object.assign(_fx, { cine: 0, mono: 0, bars: 0, dash: 0, phone: 0, cctv: 0, nosig: D.lost || 0, news: 1, fade: D.fade, glitch: D.glitch, blur: D.blur || 0, expo: D.expo || 1 });
         return _fx;
     }
+    _fx.blur = 0; _fx.expo = 1;
     const cineOn = W.rig.mode === 'CINE', V = activeView(), D = V.fx;
     const st = cineOn ? V.style : '';
     const filmic = st === 'film' || st === 'hand';

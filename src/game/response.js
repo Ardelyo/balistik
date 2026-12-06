@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { gnd } from './config.js';
+import { gnd, overpressure } from './config.js';
 import { Roads, PLACES } from './roads.js';
 import { Facilities } from './facilities.js';
 import { Vehicle } from './vehicles.js';
+import { J } from './player.js';
 
 // ---------------------------------------------------------------------------
 // The emergency response of the world: traffic on the roads, and after every detonation the
@@ -39,8 +40,8 @@ export class Response {
         this.roads = new Roads(scene, targets.terrain);
         this.fac = new Facilities(scene);
         this.list = []; this.pending = []; this.incidents = []; this.t = 0;
-        this.stats = { units: 0, police: 0, ambulance: 0, damkar: 0, sar: 0, army: 0, bus: 0, trips: 0, evac: 0, toHospital: 0, blocks: 0, wrecked: 0 };
-        this.low = !!opts.low;
+        this.stats = { units: 0, police: 0, ambulance: 0, damkar: 0, sar: 0, army: 0, bus: 0, trips: 0, evac: 0, toHospital: 0, toHosp: 0, blocks: 0, wrecked: 0, byCar: 0, busTrips: 0 };
+        this.low = !!opts.low; this.fx = opts.explosions || null; this.hits = []; this.evacs = new Map(); this.SCALE = 4; this._tickT = 0;
         this._parked();
         this._traffic(this.low ? 6 : 12);
     }
@@ -86,14 +87,16 @@ export class Response {
         for (const c of this.targets.compounds) { if (!c.name) continue; const d = (c.x - p.x) ** 2 + (c.z - p.z) ** 2; if (d < bd) { bd = d; best = c; } }
         return best;
     }
-    onBlast(p, power = 1) {
+    onBlast(p, power = 1, Wkg = 450 * power * power * power, incident = true) {
         const near = this.nameAt(p);
-        // vehicles caught in it
+        // the blast wave reaches everything at the speed of sound: vehicles, facilities, roadblocks
         for (const v of this.list) {
-            const d = Math.hypot(v.pos.x - p.x, v.pos.z - p.z);
-            if (d < 45 * Math.sqrt(power)) { if (!v.wrecked) { v.wreck(); this.stats.wrecked++; } }
-            else if (v.civil && d < 500 && v.moving) { v.path = null; v.v = 0; v.waitT = this.t + rnd(2, 5); }
+            const d = Math.hypot(v.pos.x - p.x, v.pos.z - p.z), ps = overpressure(Math.max(2, d), Wkg);
+            if (ps > 3) this.hits.push({ at: this.t + d / 343, v, ps, p: p.clone() });
+            else if (v.civil && d < 600 && v.moving) { v.path = null; v.v = 0; v.waitT = this.t + rnd(3, 8); }
         }
+        this.fac.blast(p, Wkg, this.t, this.fx);
+        if (!incident) return null;
         // a blast close to an earlier incident joins it
         let I = this.incidents.find(x => Math.hypot(x.p.x - p.x, x.p.z - p.z) < 250 && this.t - x.t < 240);
         if (I) { I.blasts++; I.power = Math.max(I.power, power); return I; }
@@ -163,65 +166,192 @@ export class Response {
             v.crewAt = I;
             const n = { police: 2, ambulance: 2, damkar: 2, sar: 3, army: 3, jeep: 1 }[v.kind] || 0;
             const k = v.kind === 'jeep' ? 'army' : v.kind;
-            for (let i = 0; i < (this.low ? Math.ceil(n / 2) : n); i++) this.civ.responder(k, v.pos.clone().add(V(Math.sin(v.yaw + 1.6) * 2.5, 0, Math.cos(v.yaw + 1.6) * 2.5)), I.p);
-        }
+            v.crew = [];
+            for (let i = 0; i < (this.low ? Math.max(v.kind === 'ambulance' ? 2 : 1, Math.ceil(n / 2)) : n); i++) { const c = this.civ.responder(k, v.pos.clone().add(V(Math.sin(v.yaw + 1.6) * 2.5, 0, Math.cos(v.yaw + 1.6) * 2.5)), I.p); if (c) v.crew.push(c); }
+        } else if (v.crew) this._crewOut(v);
         if (v.kind === 'police') {
             v.sirens = true;
             // close the road: a roadblock just past the car, across the road
             const d = V(I.p.x - v.pos.x, 0, I.p.z - v.pos.z).normalize();
             this.fac.roadblock(v.pos.clone().addScaledVector(d, 7), d); this.stats.blocks++;
         } else if (v.kind === 'ambulance') {
-            // load casualties, then drive them to the hospital and come back
-            v.waitT = this.t + rnd(10, 18); v.next = () => {
-                v.sirens = true;
-                const h = this.fac.spots.rsud;
-                v.drive(this.roads.route(v.pos, V(h.x + Math.random() * 6, gnd(h.x, h.z), h.z)), UNIT.ambulance.v, () => {
-                    this.stats.trips++; this.stats.toHospital += 1 + Math.floor(Math.random() * 3);
-                    v.waitT = this.t + rnd(6, 10); v.next = () => { if (this.t - I.t < 300) { const s = this._sceneSpot(I, 'ambulance', 0); v.drive(this.roads.route(v.pos, s), UNIT.ambulance.v, () => this._arrived(v)); } else this._home(v); };
-                });
-            };
+            // the paramedics bring the casualties (stretchers, walking wounded); see _tick
+            v.load = 0; v.arriveT = this.t; v.sirens = true;
         } else if (v.kind === 'army' || v.kind === 'jeep') { v.sirens = false; }
     }
     _home(v) {
         const b = PLACES[v.home || UNIT[v.kind].base]; v.sirens = false; v.onScene = false;
         v.drive(this.roads.route(v.pos, V(b.x + rnd(-6, 6), gnd(b.x, b.z), b.z + rnd(-6, 6))), 11, () => { v.idle = true; v.incident = null; });
     }
+    // ------------------------------------------------------------ evacuation
+    // One evacuation per village: the order goes out, residents pack and walk to the assembly
+    // point (a green TITIK KUMPUL sign by the road), police marshal them, families with a car
+    // drive off south, buses come and load in turn, and at the camp the passengers step off,
+    // register at the desk and go to the tents, the kitchen or the medics.
     _evacuate(village, I, n = 2, now = false) {
-        for (let i = 0; i < n; i++) this.pending.push({ at: this.t + (now ? 0.5 + i * 2 : rnd(...UNIT.bus.delay) + i * 4), bus: village, I });
+        let E = this.evacs.get(village);
+        if (!E) {
+            const node = this.roads.nearestNode(V(village.x, 0, village.z));
+            const stop = node.p.clone().lerp(V(village.x, node.p.y, village.z), 0.55); stop.y = gnd(stop.x, stop.z);
+            const toV = V(village.x - stop.x, 0, village.z - stop.z).normalize();
+            const gather = stop.clone().addScaledVector(toV, 12); gather.y = gnd(gather.x, gather.z);
+            E = { comp: village, name: village.name, stop, gather, t0: this.t, buses: 0, trips: 0, byCar: 0, arrived: 0, ordered: 0, I };
+            this.evacs.set(village, E);
+            this.fac.assembly(gather.clone().add(V(toV.z * 4, 0, -toV.x * 4)), village.name);
+            E.ordered = this.civ && this.civ.evacOrder ? this.civ.evacOrder(village, gather) : 0;
+            this.stats.evacOrders = (this.stats.evacOrders || 0) + 1;
+            // marshals: a police car to the assembly point
+            const m = this._take('police'); m.sirens = true; m.kind = 'police'; m.marshal = E; m.incident = null; m.crew = null; m.crewAt = null;
+            m.drive(this.roads.route(m.pos, stop.clone().addScaledVector(toV.clone().negate(), 0).add(V(-toV.z * 9, 0, toV.x * 9))), UNIT.police.v, () => {
+                m.sirens = true; m.onScene = true;
+                for (let i = 0; i < 2; i++) { const c = this.civ.responder(i ? 'army' : 'police', m.pos.clone(), gather); if (c) { c.state = 'MARSHAL'; c.goal = gather.clone().add(V((i ? 1 : -1) * 6, 0, 3)); c.face = gather.clone(); } }
+            });
+            // families with a car leave on their own, south, away from the danger
+            const away = [PLACES.surya, PLACES.bahari].sort((a, b) => Math.hypot(b.x - village.x, b.z - village.z) - Math.hypot(a.x - village.x, a.z - village.z))[0];
+            const nCars = this.low ? 2 : 3;
+            for (let i = 0; i < nCars; i++) this.pending.push({ at: this.t + rnd(4, 20) + i * 5, car: E, to: away });
+        }
+        E.I = E.I || I;
+        for (let i = 0; i < n; i++) this.pending.push({ at: this.t + (now ? 0.5 + i * 2 : rnd(...UNIT.bus.delay) + i * 6), bus: E });
+        return E;
+    }
+    _goCar(item) {
+        const E = item.car, v = new Vehicle(this, 'car', CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)]);
+        v.civil = true; v.evacCar = true; v.sirens = false;
+        const a = Math.random() * 6.28, p0 = V(E.comp.x + Math.cos(a) * 15, 0, E.comp.z + Math.sin(a) * 15);
+        v.place(p0, 0); this.list.push(v);
+        const to = V(item.to.x + rnd(-15, 15), 0, item.to.z + rnd(-15, 15)); to.y = gnd(to.x, to.z);
+        v.drive(this.roads.route(v.pos, to), 17, () => { this.stats.byCar += 5; E.byCar += 5; v.waitT = this.t + 9999; v.parked = true; });
+        // people leaving by car are no longer in the village
+        if (this.civ) { const left = this.civ.list.filter(c => c.comp === E.comp && c.state === 'GATHER').slice(0, 2); for (const c of left) { c.gone = true; c.frozen = true; c.byCar = true; } }
     }
     _goBus(item) {
-        const v = this._take('bus'), C = item.bus;
-        v.sirens = false; v.kind = 'bus'; this.stats.bus++; this.stats.units++;
-        if (item.I) item.I.units.push(v);
-        // the bus stops on the road at the edge of the village
-        const node = this.roads.nearestNode(V(C.x, 0, C.z));
-        const stop = node.p.clone().lerp(V(C.x, node.p.y, C.z), 0.6);
-        v.drive(this.roads.route(v.pos, stop), UNIT.bus.v, () => {
-            v.waitT = this.t + rnd(10, 16);
-            // residents walk to the bus (Civilians handles who is still out)
-            if (this.civ && this.civ.board) this.civ.board(C, stop);
-            v.next = () => {
-                const load = 25 + Math.floor(Math.random() * 20);
-                const s = this.fac.spots.posko;
-                v.drive(this.roads.route(v.pos, V(s.x, gnd(s.x, s.z), s.z)), UNIT.bus.v, () => { this.stats.evac += load; v.idle = true; v.waitT = 0; });
-            };
-        });
+        const E = item.bus, v = this._take('bus');
+        v.sirens = false; v.kind = 'bus'; v.evac = E; v.riders = []; this.stats.bus++; this.stats.units++; E.buses++;
+        if (E.I) E.I.units.push(v);
+        v.phase = 'TO_STOP';
+        v.drive(this.roads.route(v.pos, E.stop.clone().add(V(rnd(-4, 4), 0, rnd(-4, 4)))), UNIT.bus.v, () => { v.phase = 'LOADING'; v.arriveT = this.t; v.door = this._door(v, E.gather); });
+    }
+    // the bus door: front of the bus, on the side facing where the people are
+    _door(v, toward) {
+        const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), rx = fz, rz = -fx;
+        const side = (toward.x - v.pos.x) * rx + (toward.z - v.pos.z) * rz > 0 ? 1 : -1;
+        const d = V(v.pos.x + fx * (v.L / 2 - 1.5) + rx * side * 2.0, 0, v.pos.z + fz * (v.L / 2 - 1.5) + rz * side * 2.0); d.y = gnd(d.x, d.z);
+        return d;
+    }
+    _back(v) { const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw); const d = V(v.pos.x - fx * (v.L / 2 + 1.2), 0, v.pos.z - fz * (v.L / 2 + 1.2)); d.y = gnd(d.x, d.z); return d; }
+    _crewOut(v) { const d = this._back(v); for (const c of v.crew) { if (c.state === 'DEAD' || c.state === 'DOWN') continue; c.gone = false; c.frozen = false; c.pos.copy(d).add(V(rnd(-1, 1), 0, rnd(-1, 1))); c.state = 'WORK'; c.stateT = 0; c.scene = v.incident ? v.incident.p.clone() : c.scene; c.base = v.pos.clone(); c.goal = this.civ._workGoal(c); for (const j of c.joints) j.set(c.pos.x, c.pos.y + 1, c.pos.z); for (let k = 0; k < c.prev.length; k++) c.prev[k].copy(c.joints[k]); } }
+    _crewIn(v) { for (const c of v.crew || []) if (c.state !== 'DEAD' && c.state !== 'DOWN' && c.state !== 'RAGDOLL') { c.gone = true; c.frozen = true; c.carry = null; } }
+
+    // every half second: buses load and unload, paramedics fetch casualties, SAR covers the dead
+    _tick() {
+        const civ = this.civ; if (!civ || !civ.list) return;
+        const SC = this.SCALE;
+        for (const v of this.list) {
+            if (v.wrecked || v.moving) continue;
+            if (v.kind === 'bus' && v.phase === 'LOADING') {
+                const E = v.evac, walking = civ.list.filter(c => c.state === 'BOARD' && c.bus === v && !c.gone).length;
+                if (v.riders.length + walking < 11) civ.boardNext(E.gather, v.door, 2, v);
+                const waiting = civ.list.filter(c => !c.gone && c.evac && c.evac.stop.distanceTo(E.gather) < 1 && (c.state === 'GATHER' || c.state === 'EVAC')).length;
+                const full = v.riders.length >= 11, done = !walking && (full || (!waiting && this.t - v.arriveT > 14)) || this.t - v.arriveT > 90;
+                if (done && (v.riders.length || this.t - v.arriveT > 30)) {
+                    v.phase = 'TO_CAMP'; E.trips++; this.stats.busTrips = (this.stats.busTrips || 0) + 1;
+                    const s = this.fac.spots.posko;
+                    v.drive(this.roads.route(v.pos, V(s.x + rnd(-5, 5), gnd(s.x, s.z), s.z + rnd(-3, 3))), UNIT.bus.v, () => { v.phase = 'UNLOAD'; v.door = this._door(v, this.fac.spots.register); v.unloadT = this.t; });
+                }
+            } else if (v.kind === 'bus' && v.phase === 'UNLOAD') {
+                if (this.t >= v.unloadT && v.riders.length) {
+                    const c = v.riders.shift(); civ.alight(c, v.door, this.fac.spots);
+                    this.stats.evac += SC; v.evac.arrived += SC; v.unloadT = this.t + 0.7;
+                } else if (!v.riders.length) {
+                    // more people still waiting: go back for them
+                    const E = v.evac, left = civ.list.filter(c => !c.gone && c.evac && c.evac.stop.distanceTo(E.gather) < 1 && (c.state === 'GATHER' || c.state === 'EVAC')).length;
+                    if (left > 0) { v.phase = 'TO_STOP'; v.drive(this.roads.route(v.pos, E.stop), UNIT.bus.v, () => { v.phase = 'LOADING'; v.arriveT = this.t; v.door = this._door(v, E.gather); }); }
+                    else { v.phase = null; v.idle = true; }
+                }
+            } else if (v.kind === 'ambulance' && v.onScene && v.incident) {
+                const I = v.incident, door = this._back(v), crew = (v.crew || []).filter(c => !c.gone && c.state !== 'DEAD' && c.state !== 'DOWN');
+                const free = crew.filter(c => c.state === 'WORK' || c.state === 'COWER');
+                const busy = crew.some(c => c.state === 'STRETCHER');
+                // the badly hurt: on a stretcher
+                if (free.length >= 2 && !busy) {
+                    const vic = civ.list.find(c => c.state === 'DOWN' && !c.claimed && !c.gone && c.pos.distanceTo(I.p) < 320);
+                    if (vic) { civ.stretcher(free[0], free[1], vic, door); free[0].carry.amb = v; }
+                }
+                // the walking wounded: they come to the ambulance themselves
+                for (const c of civ.list) {
+                    if (c.claimed || c.gone || c.worker || c.studio || c.hp >= 75 || c.hp <= 0) continue;
+                    if (c.state !== 'IDLE' && c.state !== 'COWER' && c.state !== 'WALK' && c.state !== 'PANIC') continue;
+                    if (c.pos.distanceTo(I.p) < 300 && (v.load || 0) < 3) { c.claimed = true; civ.toAmbulance(c, door, v); }
+                }
+                const loading = civ.list.some(c => (c.state === 'TOAMB' && c.amb === v) || (c.carry && c.carry.amb === v && !c.carry.done));
+                if (v.load > 0 && !loading && (v.load >= 2 || this.t - v.arriveT > 25)) {
+                    // to the hospital, lights and siren
+                    const load = v.load; v.load = 0; v.onScene = false; v.sirens = true; this._crewIn(v);
+                    const h = this.fac.spots.rsud;
+                    v.drive(this.roads.route(v.pos, V(h.x + rnd(-4, 4), gnd(h.x, h.z), h.z)), UNIT.ambulance.v, () => {
+                        this.stats.trips++; this.stats.toHosp += load; this.stats.toHospital += load;
+                        v.waitT = this.t + rnd(5, 9);
+                        v.next = () => {
+                            const more = civ.list.some(c => c.state === 'DOWN' && !c.claimed && c.pos.distanceTo(I.p) < 320) || this.t - I.t < 120;
+                            if (more) { const s2 = this._sceneSpot(I, 'ambulance', 0); v.drive(this.roads.route(v.pos, s2), UNIT.ambulance.v, () => this._arrived(v)); } else this._home(v);
+                        };
+                    });
+                }
+            } else if (v.kind === 'sar' && v.onScene && v.incident) {
+                // SAR covers the dead with a cloth and marks them for the forensic team
+                for (const w of v.crew || []) {
+                    if (w.gone || w.state !== 'WORK') continue;
+                    if (w.coverT) { if (w.coverT.c.covered) w.coverT = null; else if (w.pos.distanceTo(w.coverT.c.joints[J.PELVIS]) < 1.6) { civ.cover(w.coverT.c); this.stats.covered = (this.stats.covered || 0) + 1; w.coverT = null; } else w.goal = w.coverT.c.joints[J.PELVIS].clone(); continue; }
+                    const dead = civ.list.find(c => c.state === 'DEAD' && !c.covered && !c.coverBy && c.pos.distanceTo(v.incident.p) < 300);
+                    if (dead) { dead.coverBy = w; w.coverT = { c: dead }; w.goal = dead.joints[J.PELVIS].clone(); }
+                }
+            }
+        }
+    }
+    // the state of every evacuation, for the news and the graphics
+    evacStats() {
+        const civ = this.civ, SC = this.SCALE, out = { gathering: 0, onBus: 0, atCamp: 0, registered: 0, byCar: this.stats.byCar || 0, buses: this.stats.bus || 0, trips: this.stats.busTrips || 0, villages: [] };
+        if (!civ) return out;
+        for (const c of civ.list) {
+            if (!c.evac) continue;
+            if (!c.gone && (c.state === 'GATHER' || c.state === 'EVAC' || c.state === 'BOARD')) out.gathering += SC;
+            else if (c.gone && !c.byCar && c.bus) out.onBus += SC;
+            if (c.camp) out.atCamp += SC;
+            if (c.registered) out.registered += SC;
+        }
+        for (const E of this.evacs.values()) out.villages.push({ name: E.name, buses: E.buses, trips: E.trips, arrived: E.arrived, byCar: E.byCar });
+        return out;
     }
 
     // ------------------------------------------------------------ per frame
+    _hit(h) {
+        const v = h.v, lvl = v.hit(h.p, h.ps, this.t, this.fx);
+        if (lvl >= 3) { this.stats.wrecked++; if (v.incident) v.incident.units = v.incident.units.filter(u => u !== v); }
+        else if (lvl === 2) this.stats.damaged = (this.stats.damaged || 0) + 1;
+        // people in a civilian car: they get out and run, or are hurt
+        if (v.civil && lvl >= 2 && !v.emptied && this.civ && this.civ.spawnPerson) {
+            v.emptied = true;
+            const n = 1 + (Math.random() < 0.5 ? 1 : 0);
+            for (let i = 0; i < n; i++) this.civ.spawnPerson(v.pos.clone().add(V(Math.sin(v.yaw + 1.57) * 2, 0, Math.cos(v.yaw + 1.57) * 2)), h.p, lvl >= 3 ? (Math.random() < 0.6 ? 'hurt' : 'dead') : 'flee', this.nameAt(v.pos));
+        }
+    }
     update(dt, t) {
         this.t = t;
+        for (let i = this.hits.length - 1; i >= 0; i--) if (this.hits[i].at <= t) { this._hit(this.hits[i]); this.hits.splice(i, 1); }
+        this.fac.update(dt, t);
+        if (t - this._tickT > 0.5) { this._tickT = t; this._tick(); }
         for (let i = this.pending.length - 1; i >= 0; i--) {
             const p = this.pending[i]; if (p.at > t) continue;
             this.pending.splice(i, 1);
-            if (p.bus) this._goBus(p); else this._go(p);
+            if (p.bus) this._goBus(p); else if (p.car) this._goCar(p); else this._go(p);
         }
         for (const v of this.list) {
             if (!v.moving && !v.wrecked) {
                 if (v.next && t >= v.waitT) { const f = v.next; v.next = null; f(); }
                 else if (v.civil && t >= (v.waitT || 0)) this._wander(v);
                 // units go home once an incident is old and quiet
-                else if (v.onScene && v.kind !== 'ambulance' && this.t - v.incident.t > 240) this._home(v);
+                else if (v.onScene && v.kind !== 'ambulance' && (v.incident ? this.t - v.incident.t > 240 : v.marshal && this.t - v.marshal.t0 > 300)) { v.marshal = null; this._home(v); }
             }
             v.update(dt, t, this.list);
         }
@@ -242,7 +372,7 @@ export class Response {
     }
     reset() {
         for (const v of this.list) v.dispose();
-        this.list.length = 0; this.pending.length = 0; this.incidents.length = 0; this.fac.clearBlocks();
+        this.list.length = 0; this.pending.length = 0; this.incidents.length = 0; this.hits.length = 0; this.evacs.clear(); this.fac.clearBlocks();
         for (const k in this.stats) this.stats[k] = 0;
         if (this.civ && this.civ.clearWorkers) this.civ.clearWorkers();
         this._parked(); this._traffic(this.low ? 6 : 12);

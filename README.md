@@ -277,6 +277,43 @@ Dunia sekarang punya jaringan jalan dua lajur. Jalan ini menghubungkan baterai, 
 - **KIRIM BANTUAN** (panel kiri bawah): kirim ambulans, polisi, damkar, tim SAR, TNI, atau bus tambahan ke lokasi terakhir. Panel ini menampilkan jumlah unit yang sudah ada di lokasi.
 - Semua kendaraan dibuat di kode dari kotak dan silinder dengan livery fiktif, misalnya AMBULANS · RSUD UTARA · 119, PEMADAM KEBAKARAN · 113, dan TIM SAR GABUNGAN. Setiap kendaraan digambar dengan satu draw call. Jalan dan kendaraan mengikuti permukaan tanah yang digambar, dan jalan dibangun ulang saat terkena kawah. File: `src/game/roads.js`, `facilities.js`, `vehicles.js`, `response.js`.
 
+### Dampak ledakan, evakuasi bertahap, dan liputan yang manusiawi
+
+- **Kendaraan kena ledakan** menurut tekanan gelombang kejut di posisinya, yang tiba sesuai kecepatan suara:
+  - di atas 60 kPa terlempar dan berguling, lalu jatuh miring atau terbalik dan terbakar;
+  - 35–60 kPa hancur di tempat: terdorong, penyok, atap tertekan, sering terbakar;
+  - 12–35 kPa rusak: penyok di sisi ledakan, kaca pecah, mesin berasap, kendaraan berhenti;
+  - 3–12 kPa kaca pecah dan pengemudi mengerem.
+
+  Penumpang mobil warga yang rusak keluar dan lari, atau tergeletak luka di sampingnya.
+- **Bangunan dan perlengkapan**: kaca RSUD, polsek, pos SAR, dan markas pecah di atas 15 kPa, dan bangunannya runtuh serta terbakar di atas 45 kPa. Tenda posko, papan titik kumpul, dan blokade polisi bisa terlempar atau roboh.
+- **Evakuasi bertahap**:
+  1. Perintah evakuasi turun, lalu warga mengemas tas. Sebagian pulang dulu, lalu berjalan ke papan hijau TITIK KUMPUL di tepi jalan.
+  2. Polisi dan TNI mengatur di titik kumpul.
+  3. Keluarga yang punya mobil berangkat sendiri ke kota di selatan.
+  4. Bus datang dan warga naik bergiliran (kapasitas terbatas). Bus berangkat setelah penuh, lalu kembali kalau masih ada yang menunggu.
+  5. Di posko, penumpang turun satu per satu, mendaftar di meja PENDATAAN PENGUNGSI, lalu menuju tenda, dapur umum, atau tenda kesehatan.
+- **Korban**:
+  - dua paramedis mengangkut korban luka berat dengan tandu ke ambulans;
+  - korban luka ringan berjalan sendiri ke ambulans;
+  - ambulans berangkat ke RSUD setelah terisi;
+  - tim SAR menutup jenazah dengan kain.
+- **Breaking news yang manusiawi**:
+  - Redaksi butuh beberapa detik. Pembawa berita berhenti di tengah kalimat karena ada suara di earpiece, menoleh ke luar kamera, lalu menyela: "Mohon maaf, pemirsa…".
+  - Informasi awal disebut belum terkonfirmasi, lengkap dengan jumlah rudal dan arahnya. Konfirmasi Kemhan menyusul beberapa detik kemudian, dan judulnya ikut diperbarui.
+  - Peralihan ke gambar lapangan kadang telat. Jawaban reporter tertunda karena jeda satelit, dan kadang suaranya putus-putus sehingga harus diulang.
+- **Liputan menurut posisi kru**:
+  - Jika kru berada dekat sasaran, kamera mereka menghadap langit. Gelombang ledakan menjatuhkan kamera, lalu GAMBAR TERPUTUS, pembawa berita memanggil, dan kru kembali mengudara.
+  - Jika kru berada di posko, Sari Wulandari melapor dari posko.
+  - Jika kru jauh, reporter melapor via telepon sampai van tiba.
+  - Helikopter baru tersedia setelah lepas landas.
+  - Operator kamera mencari rudal dulu sebelum menemukannya. Pan cepat membuat gambar kabur, fokus naik-turun setelah pergantian kamera, dan eksposur otomatis tersentak saat kilatan ledakan.
+- **Segmen baru**:
+  - *Liputan Khusus bersama Tim SAR*: Andi di samping truk SAR mewawancarai koordinator lapangan.
+  - *Posko Pengungsian*: Sari mewawancarai seorang pengungsi dan koordinator posko.
+
+  Angka di naskah diambil langsung dari simulasi, misalnya jumlah yang terdata, yang masih menunggu bus, perjalanan bus, korban yang ditandu, dan kendaraan hancur.
+
 ### Warga sipil
 
 Desa (dan kota sendiri di Mode Perang) dihuni warga (`src/game/civilians.js`), maksimal 120 orang, digambar dengan *instancing*. Warga berjalan-jalan dan mengobrol. Saat terdengar hulu ledak datang atau ada ledakan, mereka panik dan berlari menjauh; sebagian berlindung, sebagian berhenti untuk merekam. Gelombang ledakan menghempaskan mereka sebagai ragdoll lewat medan aliran udara yang sama dengan pemain. Yang terluka parah tidak bangun lagi, dan warga lain datang menolong. Jumlah korban dan pengungsi tampil di teks berjalan berita.

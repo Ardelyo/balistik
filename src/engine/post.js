@@ -26,10 +26,11 @@ const GradeShader = {
         tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.9 }, grain: { value: 0.035 }, shock: { value: 0 },
         fpv: { value: 0 }, lost: { value: 0 }, heat: { value: 0 }, aspect: { value: 1 },
         cine: { value: 0 }, mono: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, news: { value: 0 }, dash: { value: 0 }, cctv: { value: 0 }, glitch: { value: 0 }, nosig: { value: 0 }, phone: { value: 0 },
+        blur: { value: 0 }, expo: { value: 1 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-        uniform sampler2D tDiffuse; uniform float time, vignette, grain, shock, fpv, lost, heat, aspect, cine, mono, fade, bars, news, dash, cctv, glitch, nosig, phone; varying vec2 vUv;
+        uniform sampler2D tDiffuse; uniform float time, vignette, grain, shock, fpv, lost, heat, aspect, cine, mono, fade, bars, news, dash, cctv, glitch, nosig, phone, blur, expo; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*13.1) * 43758.5453); }
         float h1(float x){ return fract(sin(x * 91.17 + floor(time * 24.0) * 7.31) * 43758.5453); }
         void main(){
@@ -55,6 +56,14 @@ const GradeShader = {
             col.r = texture2D(tDiffuse, uv + c * ca).r;
             col.g = texture2D(tDiffuse, uv).g;
             col.b = texture2D(tDiffuse, uv - c * ca).b;
+            // a camera operator hunting for focus: the picture goes soft, then snaps back
+            if (blur > 0.001) {
+                vec3 acc = col; float rr = blur * 0.007;
+                for (int i = 0; i < 8; i++) { float a = float(i) * 0.785398; acc += texture2D(tDiffuse, uv + vec2(cos(a) / aspect, sin(a)) * rr).rgb; acc += texture2D(tDiffuse, uv + vec2(cos(a + 0.39) / aspect, sin(a + 0.39)) * rr * 0.5).rgb; }
+                col = acc / 17.0;
+            }
+            // auto-exposure pumping after a flash
+            col *= expo;
             // vertical phone footage in a horizontal broadcast: the sides are a blurred, darkened
             // blow-up of the picture itself
             float wph = (9.0 / 16.0) / aspect;
@@ -163,6 +172,7 @@ export class Post {
         g.news.value = fx ? fx.news || 0 : 0; g.dash.value = fx ? fx.dash || 0 : 0;
         g.phone.value = fx ? fx.phone || 0 : 0;
         g.cctv.value = fx ? fx.cctv || 0 : 0; g.glitch.value = fx ? fx.glitch || 0 : 0; g.nosig.value = fx ? fx.nosig || 0 : 0;
+        g.blur.value = fx ? fx.blur || 0 : 0; g.expo.value = fx && fx.expo != null ? fx.expo : 1;
         const sz = this.renderer.getSize(this._sz || (this._sz = new THREE.Vector2())); g.aspect.value = sz.x / Math.max(1, sz.y);
         this.grade.uniforms.time.value = t;
         this.grade.uniforms.shock.value = shock;
