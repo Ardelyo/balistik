@@ -92,8 +92,32 @@
                 <button class="chip" id="btn-time" title="Waktu (T)">WAKTU · <b id="todLbl">MALAM</b></button>
                 <button class="chip" id="btn-q" title="Kualitas grafis">GFX · <b id="qLbl">-</b></button>
                 <button class="chip" id="btn-aud" title="Output audio spasial (binaural / stereo / 5.1 / 7.1)">AUDIO · <b id="audLbl">BINAURAL</b></button>
+                <button class="chip" id="btn-hud" title="Sembunyikan HUD (H)">HUD · <b>SEMBUNYIKAN</b></button>
                 <button class="chip icon" id="btn-snd" title="Suara">♪</button>
             </div>
+        </div>
+        <!-- camera picker: every view, one tap -->
+        <div id="cam-sheet" role="dialog" aria-label="Pilih kamera" hidden>
+            <div class="cs-head"><span>PILIH KAMERA</span><button class="cs-x" aria-label="Tutup">✕</button></div>
+            <div class="cs-grid">
+                <button data-mode="FOLLOW"><b>IKUTI</b><span>mengikuti rudal</span><kbd>2</kbd></button>
+                <button data-mode="FREE"><b>BEBAS</b><span>geser &amp; terbang</span><kbd>1</kbd></button>
+                <button data-mode="TEL"><b>PELUNCUR</b><span>dari peluncur</span><kbd>3</kbd></button>
+                <button data-mode="TARGET"><b>SASARAN</b><span>dari sasaran</span><kbd>4</kbd></button>
+                <button data-mode="FPV"><b>FPV</b><span>kamera di rudal</span><kbd>5</kbd></button>
+                <button data-mode="PLAYER"><b>PEMAIN</b><span>jalan kaki</span><kbd>6</kbd></button>
+                <button data-mode="CINE"><b>SINEMATIK</b><span>sutradara otomatis</span><kbd>7</kbd></button>
+                <button data-mode="NEWS" class="cs-news"><b>BERITA</b><span>siaran KBN langsung</span><kbd>8</kbd></button>
+            </div>
+        </div>
+        <button id="hud-back" title="Tampilkan HUD (H)" aria-label="Tampilkan HUD">◉</button>
+        <!-- controls while a cinematic or news camera has the screen -->
+        <div id="cine-bar" aria-label="Kontrol siaran">
+            <button id="cb-exit" title="Keluar ke kamera biasa">✕ <b>KELUAR</b></button>
+            <button id="cb-cam" title="Pilih kamera"><b>KAMERA</b></button>
+            <button id="cb-voice" class="cb-news" title="Suara penyiar (B)">🔊 <b id="cbVoiceLbl">PENYIAR</b></button>
+            <button id="cb-map" title="Peta & senjata (M)"><b>PETA</b></button>
+            <button id="cb-fire" class="cb-fire" title="Tembak sasaran terpilih (F)"><b>TEMBAK</b></button>
         </div>
 
         <div id="telemetry" class="panel" hidden>
