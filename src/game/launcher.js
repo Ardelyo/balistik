@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gnd, smoothstep, clamp, rand } from './config.js';
-import { buildMissileModel } from './missile.js';
+import { buildModel } from './arsenal.js';
+import { DEFAULT_TYPE } from './missileTypes.js';
 import { TEX } from '../engine/assets.js';
 
 // ---------------------------------------------------------------------------
@@ -299,15 +300,21 @@ export class TEL {
         this.onLaunch = null; // (tel, model, target) => Missile
         this.cooldown = 0;
         this.name = opts.name || 'TEL';
+        this.lastType = opts.type || DEFAULT_TYPE;
         this.loadMissile();
         this._applyPose();
     }
 
-    loadMissile() {
-        const m = buildMissileModel();
-        // missile +Y → erector +X, base near pivot, axis above the rails
+    // the type the next round on the erector should be: the head of the queue, else the last
+    get wantType() { return this.queue.length ? this.queue[0].type : this.lastType; }
+    get erectDur() { return this.missile ? this.missile.spec.erectDur : 6.0; }
+
+    loadMissile(type = this.wantType) {
+        const m = buildModel(type);
+        this.lastType = m.spec.id;
+        // missile +Y → erector +X, base near pivot, axis resting on the cradle saddles
         m.root.rotation.z = -Math.PI / 2;
-        m.root.position.set(0.55, 0.66, 0);
+        m.root.position.set(0.55, 0.22 + m.spec.r, 0);
         this.erector.add(m.root);
         this.missile = m;
         this.missileSlide = 0;
@@ -317,7 +324,10 @@ export class TEL {
     get busy() { return this.state !== 'TRAVEL' && this.state !== 'READY'; }
 
     // queue a missile at target; the TEL runs the whole sequence itself
-    order(target, delay = 0) { this.queue.push({ target: target.clone(), delay }); }
+    order(target, delay = 0, type = this.lastType) { this.queue.push({ target: target.clone(), delay, type }); }
+
+    unloadMissile() { if (this.missile) { this.erector.remove(this.missile.root); this.missile = null; } }
+    get wrongRound() { return !!(this.missile && this.queue.length && this.missile.spec.id !== this.queue[0].type); }
 
     _applyPose() {
         this.erector.rotation.z = this.erectAngle;
@@ -350,7 +360,12 @@ export class TEL {
         if (st === 'TRAVEL' || st === 'READY') {
             if (this.queue.length) {
                 if (this.queue[0].delay > 0) this.queue[0].delay -= dt;
-                else if (st === 'TRAVEL') this._go('JACKS');
+                else if (st === 'TRAVEL') {
+                    // still stowed: swap the round in the cradle before setting up
+                    if (this.wrongRound) { this.unloadMissile(); this.loadMissile(); }
+                    this._go('JACKS');
+                }
+                else if (this.wrongRound) this._go('LOWER');   // erected with the wrong type: lower and reload
                 else if (this.missile) this._go('IGNITE');
                 else this._go('RELOAD');
             }
@@ -359,7 +374,7 @@ export class TEL {
             this.tableAngle = Math.PI / 2 * (1 - ease(clamp((this.t - 0.6) / 1.6, 0, 1)));
             if (this.t > 2.3) this._go('ERECT');
         } else if (st === 'ERECT') {
-            const u = clamp(this.t / 6.0, 0, 1);
+            const u = clamp(this.t / this.erectDur, 0, 1);
             this.erectAngle = (Math.PI / 2) * ease(u);
             if (u >= 1) this._go('READY');
         } else if (st === 'IGNITE') {
@@ -377,12 +392,13 @@ export class TEL {
             if (u >= 1) this._go('RELOAD');
         } else if (st === 'RELOAD') {
             // reload crane brings a new round (abstracted as a slide-in)
+            if (this.wrongRound) this.unloadMissile();
             if (!this.missile) { this.loadMissile(); this.missile.root.position.x = -9; }
             const u = clamp(this.t / 3.5, 0, 1);
             this.missile.root.position.x = -9 + (0.55 + 9) * ease(u);
             if (u >= 1) { if (this.queue.length) this._go('ERECT'); else this._go('READY_LOW'); }
         } else if (st === 'READY_LOW') {
-            if (this.queue.length) this._go('ERECT');
+            if (this.queue.length) this._go(this.wrongRound ? 'RELOAD' : 'ERECT');
         }
         // beacon spins while the erector moves
         const moving = st === 'ERECT' || st === 'LOWER' || st === 'JACKS' || st === 'RELOAD';
@@ -409,20 +425,20 @@ export class Battery {
         ];
     }
     set onLaunch(fn) { for (const t of this.tels) t.onLaunch = fn; }
-    fire(targets) {
+    fire(targets, type) {
         // distribute rounds across the battery, ripple-fire with stagger
         targets.forEach((tg, i) => {
             const tel = this.tels[i % this.tels.length];
-            tel.order(tg, (i < this.tels.length ? i * 1.4 : 0) + rand(0, 0.4));
+            tel.order(tg, (i < this.tels.length ? i * 1.4 : 0) + rand(0, 0.4), type);
         });
     }
     update(dt, t, night) { for (const tel of this.tels) tel.update(dt, t, night); }
     get queued() { return this.tels.reduce((a, t) => a + t.queue.length, 0); }
 }
 
-export function scatterTargets(center, count) {
+export function scatterTargets(center, count, spread = 1) {
     const targets = [];
-    const radius = count === 1 ? 0 : 10 + count * 3;
+    const radius = count === 1 ? 0 : (10 + count * 3) * spread;
     for (let i = 0; i < count; i++) {
         const a = (i / count) * Math.PI * 2 + rand(-0.4, 0.4);
         const r = count === 1 ? 0 : Math.sqrt(Math.random()) * radius;

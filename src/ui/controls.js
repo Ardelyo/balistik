@@ -285,7 +285,7 @@ export class CameraRig {
             // bottom of the frame, the plume and the shrinking ground behind it
             const q = m.model.root.quaternion;
             const out = this.tmp.set(1, 0, 0).applyQuaternion(q).normalize();
-            const p = m.pos.clone().addScaledVector(m.dir, 8.4).addScaledVector(out, 1.15);
+            const p = m.pos.clone().addScaledVector(m.dir, m.spec.camY).addScaledVector(out, m.spec.r + 0.71);
             cam.position.copy(p);
             cam.up.copy(out);
             // aim slightly outboard so the airframe sits along the bottom of the frame
@@ -295,7 +295,7 @@ export class CameraRig {
         } else if (m) {
             // nose camera on the re-entry vehicle, looking along the velocity
             const f = m.vel.lengthSq() > 1 ? m.vel.clone().normalize() : m.dir.clone();
-            const p = m.pos.clone().addScaledVector(m.dir, 4.1);
+            const p = m.pos.clone().addScaledVector(m.dir, m.spec.noseCam);
             cam.position.copy(p);
             // in a near-vertical dive "up" is ill-defined: blend continuously toward the
             // horizontal heading to the target instead of switching (no sudden roll flip),
@@ -321,7 +321,8 @@ export class CameraRig {
             const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
             const out = this.tmp.set(1, 0, 0).applyQuaternion(q).normalize();
             if (out.y < 0) out.negate();
-            const p = pos.clone().addScaledVector(dir, 8.4).addScaledVector(out, 1.15);
+            const ps = world.padMissile.spec;
+            const p = pos.clone().addScaledVector(dir, ps.camY).addScaledVector(out, ps.r + 0.71);
             cam.position.copy(p); cam.up.copy(out);
             cam.lookAt(pos.clone().addScaledVector(dir, -60).addScaledVector(out, 9));
             fp.kind = 'PAD'; this.fovWant = 78; fp.heat = 0;

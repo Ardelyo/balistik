@@ -6,9 +6,10 @@ import { SkySystem } from './engine/sky.js';
 import { Terrain } from './engine/terrain.js';
 import { Post } from './engine/post.js';
 import { LightPool } from './engine/lightPool.js';
-import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, playFireOrder, playCountdownPip, setAmbient, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, playFireOrder, playCountdownPip, setAmbient, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
 import { initParticles, updateParticles, FX } from './game/particles.js';
-import { MissileManager } from './game/missile.js';
+import { MissileManager } from './game/arsenal.js';
+import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/missileTypes.js';
 import { Battery, scatterTargets } from './game/launcher.js';
 import { Debris } from './game/debris.js';
 import { Targets } from './game/targets.js';
@@ -38,6 +39,7 @@ const state = {
     time: 0.915, timeTarget: null, target: null, targetName: null, count: 3, fired: 0, muted: false,
     lastImpact: null, elapsed: 0, track: null, envT: -1,
     mission: null, inGame: false, menuPaused: false, impacts: 0,
+    mtype: (() => { const v = localStorage.getItem('balistik.mtype'); return MISSILE_TYPES[v] ? v : DEFAULT_TYPE; })(),
 };
 
 // a restart (new mission, retry) reloads the page so the world is rebuilt from scratch;
@@ -125,7 +127,7 @@ function buildWorld() {
         secondary: (p, delay, S, kind) => explosions.secondary(p, delay, S, kind),
     });
     explosions.ctx.targets = targets;
-    const battery = new Battery(scene, { shadows: Q.shadows });
+    const battery = new Battery(scene, { shadows: Q.shadows, type: state.mtype });
     const missiles = new MissileManager(scene, lights);
     battery.onLaunch = (tel, model, target) => {
         const base = new THREE.Vector3(); model.root.getWorldPosition(base);
@@ -178,12 +180,28 @@ const hooks = {
         if (m.engine) { m.engine.stop(); m.engine = null; }
         if (m.incoming) { m.incoming.stop(true); m.incoming = null; }
         if (m.whistle) { m.whistle.stop(); m.whistle = null; }
+        if (m.jet) { m.jet.stop(); m.jet = null; }
         const inside = hit && hit.structure && (hit.structure.type === 'building' || hit.structure.type === 'hangar');
-        W.explosions.detonate(p, 1.0, { direct: hit, W: 450, kind: inside ? 'structure' : 'ground' });
+        const wh = m.spec.warhead;
+        W.explosions.detonate(p, wh.scale, { direct: hit, W: wh.W, kind: inside ? 'structure' : 'ground' });
         state.lastImpact = { p: p.clone(), t: state.elapsed };
         state.impacts++;
     },
-    onBoosterImpact: (p) => W.explosions.detonate(p, 0.35, { W: 15, kind: 'booster' }),
+    onBoosterImpact: (p, v, m) => {
+        // a cruise missile's small booster case just thumps into the ground
+        if (m && m.spec.kind === 'cruise') W.explosions.detonate(p, 0.12, { W: 1.5, kind: 'booster' });
+        else W.explosions.detonate(p, 0.35, { W: 15, kind: 'booster' });
+    },
+    // highest standing structure top around (x, z): lets the cruise autopilot fly over buildings
+    obstacleTop: (x, z, pad) => {
+        let top = -Infinity;
+        for (const s of W.targets.structures) {
+            if (!s.alive && !s.B) continue;
+            const b = s.box;
+            if (x > b.min.x - pad && x < b.max.x + pad && z > b.min.z - pad && z < b.max.z + pad) top = Math.max(top, b.max.y);
+        }
+        return top;
+    },
     onSeparation: (p) => {
         playSeparation(p.x, p.y, p.z);
         // pyrotechnic bolts: a brief pop of light marks the staging event in the dark
@@ -233,10 +251,11 @@ function fire() {
         run.spend(state.count);
     }
     playUIClick(600); playFireOrder();
-    const tg = scatterTargets(state.target, state.count);
-    W.battery.fire(tg);
+    const spec = missileType(state.mtype);
+    const tg = scatterTargets(state.target, state.count, spec.scatter);
+    W.battery.fire(tg, spec.id);
     for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
-    toast(`PERINTAH TEMBAK · ${state.count} RUDAL`);
+    toast(`PERINTAH TEMBAK · ${state.count} × ${spec.short}`);
     if (run && run.ammo > 0 && state.count > run.ammo) setCount(run.ammo);
 }
 
@@ -244,6 +263,13 @@ function setCount(n) {
     const max = state.mission ? Math.max(1, state.mission.ammo) : CFG.MAX_SALVO;
     state.count = clamp(n, 1, Math.min(CFG.MAX_SALVO, max));
     $('countLbl').textContent = state.count;
+}
+
+function setType(id) {
+    state.mtype = missileType(id).id;
+    localStorage.setItem('balistik.mtype', state.mtype);
+    for (const b of document.querySelectorAll('#wpn-row .wpn')) b.classList.toggle('on', b.dataset.type === state.mtype);
+    $('wpnInfo').textContent = missileType(state.mtype).blurb;
 }
 
 function setTime(i) {
@@ -256,6 +282,9 @@ function bindUI() {
     $('btn-minus').addEventListener('click', () => { setCount(state.count - 1); playUIClick(); });
     $('btn-plus').addEventListener('click', () => { setCount(state.count + 1); playUIClick(); });
     bindMissionUI();
+    $('wpn-row').innerHTML = TYPE_ORDER.map(id => `<button class="wpn" data-type="${id}"><b>${MISSILE_TYPES[id].short}</b><i>${MISSILE_TYPES[id].name.split(' ')[0]}</i></button>`).join('');
+    for (const b of document.querySelectorAll('#wpn-row .wpn')) b.addEventListener('click', () => { setType(b.dataset.type); playUIClick(1200); });
+    setType(state.mtype);
     $('btn-cam').addEventListener('click', () => { W.rig.cycle(); syncCamLabel(); playUIClick(); });
     $('btn-time').addEventListener('click', () => { setTime((todIdx + 1) % TOD.length); playUIClick(); });
     $('btn-q').addEventListener('click', () => { const i = QUALITY_NAMES.indexOf(Q.name); setQuality(QUALITY_NAMES[(i + 1) % QUALITY_NAMES.length]); });
@@ -284,6 +313,7 @@ function bindUI() {
         if (e.code === 'KeyF' || e.code === 'Space') fire();
         if (e.code === 'KeyC') { W.rig.cycle(); syncCamLabel(); }
         if (e.code === 'KeyT') setTime((todIdx + 1) % TOD.length);
+        if (e.code === 'KeyR') { setType(TYPE_ORDER[(TYPE_ORDER.indexOf(state.mtype) + 1) % TYPE_ORDER.length]); toast(`RUDAL · ${missileType(state.mtype).name}`); }
         if (e.code === 'KeyM') $('map-panel').classList.toggle('open');
         if (e.code === 'Digit1') { W.rig.setMode('FREE'); syncCamLabel(); }
         if (e.code === 'Digit2') { W.rig.setMode('FOLLOW'); syncCamLabel(); }
@@ -318,10 +348,10 @@ function updateHUD(force) {
     const tele = $('telemetry');
     if (m) {
         tele.hidden = false;
-        const names = { IGNITION: 'PENGAPIAN', BOOST: 'FASE DORONG', COAST: 'MELUNCUR', RV: 'PEMISAHAN · RV', REENTRY: 'RE-ENTRY', TERMINAL: 'FASE TERMINAL' };
+        const names = { IGNITION: 'PENGAPIAN', BOOST: 'FASE DORONG', COAST: 'MELUNCUR', RV: 'PEMISAHAN · RV', REENTRY: 'RE-ENTRY', TERMINAL: 'FASE TERMINAL', CRUISE: 'JELAJAH · IKUTI MEDAN' };
         const maxQ = m.phase === 'BOOST' && m.maxQAt > 0 && m.q < m.maxQ * 0.97 && m.age - m.maxQAt < 2.5;
         $('tPhase').textContent = maxQ ? 'MAX-Q · ' + (names[m.phase] || m.phase) : (names[m.phase] || m.phase);
-        $('tId').textContent = `#${m.id}`;
+        $('tId').textContent = `#${m.id} · ${m.spec.short}`;
         const agl = m.pos.y - gnd(m.pos.x, m.pos.z);
         $('tAlt').textContent = (agl * CFG.DISPLAY_SCALE / 1000).toFixed(1);
         $('tSpd').textContent = m.mach.toFixed(1);
@@ -329,10 +359,13 @@ function updateHUD(force) {
         $('tG').textContent = m.gLoad.toFixed(1);
         $('tAoa').textContent = `g · ${(m.aoa * 57.3).toFixed(1)}°`;
         $('tMass').textContent = `MASSA ${(m.mass / 1000).toFixed(2)} t`;
-        $('tThr').textContent = m.thrustN > 0 ? `DORONG ${(m.thrustN / 1000).toFixed(0)} kN` : (m.phase === 'COAST' ? 'MESIN PADAM' : 'BALISTIK');
+        $('tThr').textContent = m.spec.kind === 'cruise' && m.phase !== 'BOOST' ? `TURBOJET ${(m.thrustN / 1000).toFixed(1)} kN`
+            : m.thrustN > 0 ? `DORONG ${(m.thrustN / 1000).toFixed(0)} kN` : (m.phase === 'COAST' ? 'MESIN PADAM' : 'BALISTIK');
         $('tRng').textContent = (Math.hypot(m.target.x - m.pos.x, m.target.z - m.pos.z) * CFG.DISPLAY_SCALE / 1000).toFixed(0);
         $('tTof').textContent = m.age.toFixed(1);
         $('tHeat').style.width = `${clamp(m.heat / 1.6, 0, 1) * 100}%`;
+        // no re-entry heating on an air-breathing cruise missile
+        for (const el of [$('tHeat').parentElement, $('tHeat').parentElement.nextElementSibling]) if (el) el.hidden = m.spec.kind === 'cruise';
     } else tele.hidden = true;
     updateFpvOverlay();
 }
@@ -572,7 +605,7 @@ function simulate(dt) {
     // launcher countdown pips in the last three seconds of erection
     for (const tel of W.battery.tels) {
         if (tel.state === 'ERECT') {
-            const k = Math.ceil(6 - tel.t);
+            const k = Math.ceil(tel.erectDur - tel.t);
             if (k >= 1 && k <= 3 && tel._pipK !== k) { tel._pipK = k; playCountdownPip(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z); }
         } else tel._pipK = null;
     }
@@ -580,6 +613,12 @@ function simulate(dt) {
     // impact, double sonic crack as it enters the terminal dive
     for (const m of W.missiles.list) {
         if (!m.alive) continue;
+        if (m.spec.kind === 'cruise') {
+            // turbojet whine once the booster drops away
+            if (m.phase !== 'BOOST' && m.phase !== 'IGNITION' && !m.jet) m.jet = startTurbojet(m.pos.x, m.pos.y, m.pos.z);
+            if (m.jet) m.jet.update(m.pos, m.phase === 'TERMINAL' ? 1.25 : 1);
+            continue;
+        }
         const re = m.phase === 'REENTRY' || m.phase === 'TERMINAL';
         if (re && !m.incoming && m.heat > 0.05) m.incoming = startIncoming(m.pos.x, m.pos.y, m.pos.z);
         if (m.incoming) m.incoming.update(m.pos, m.heat);
@@ -593,7 +632,7 @@ function simulate(dt) {
     }
     setAmbient(W.sky.nightness, clamp(W.rig.shake, 0, 1));
     W.missiles.update(dt, t, hooks);
-    for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.phase !== 'COAST' && m.thrusting) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
+    for (const m of W.missiles.list) if (m.engine) { if (m.alive && m.rocketBurning) m.engine.update(m.pos); else { m.engine.stop(); m.engine = null; } }
     W.explosions.update(dt, t);
     W.debris.update(dt);
     W.targets.update(dt, t, night);

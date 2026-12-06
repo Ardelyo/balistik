@@ -20,6 +20,17 @@ Ada dua mode permainan: **Mode Misi** (enam misi bertahap dengan sasaran, rudal 
 - **Penanda sasaran**: chevron merah di atas setiap sasaran misi yang belum hancur, dan kotak merah berkedip di peta taktis.
 - **Progres tersimpan** di browser (bintang, skor terbaik, waktu terbaik). Menu misi menjeda jam misi.
 
+### Tipe rudal
+Pilih tipe di panel tembak (atau tekan **R**). Semua desain generik dan orisinal. Parameternya ada di `src/game/missileTypes.js`.
+
+| Tipe | Ciri | Hulu ledak |
+|---|---|---|
+| **KB-07 CAIR** | Rudal balistik berbahan bakar cair: bakar panjang, kemudi *jet vane*, persiapan 6 detik | 450 kg |
+| **KB-11 PADAT** | Rudal balistik berbahan bakar padat: bakar singkat dan keras, asap putih pekat, nosel gimbal, persiapan 3,8 detik, RV bermanuver lebih tajam (lebih akurat) | 360 kg |
+| **KJ-3 JELAJAH** | Rudal jelajah subsonik: booster roket lalu turbojet, sayap membuka setelah booster lepas, terbang rendah mengikuti medan dan melewati bangunan, berbelok melalui *waypoint* samping, lalu *pop-up* dan menukik ke sasaran. Lambat tetapi sangat presisi | 260 kg |
+
+TEL otomatis mengganti rudal di erektor bila tipe yang diperintahkan berbeda (diturunkan lalu diisi ulang).
+
 ### Visual
 - **Langit fisik**: langit Preetham untuk siang, senja dan fajar, peta bintang Bima Sakti asli dengan rotasi sidereal, bulan bertekstur dengan fase, cahaya bulan sebagai cahaya utama di malam hari, dan airglow di cakrawala.
 - **Fase senja ("space jellyfish")**: asap rudal di ketinggian tetap disinari matahari walau tanah sudah gelap, seperti pada foto peluncuran saat senja.

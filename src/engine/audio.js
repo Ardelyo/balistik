@@ -43,7 +43,7 @@ const ABSORB_DB_PER_M = 0.0022;            // broadband air absorption
 const FULL_SCALE_DB = 132;                 // SPL that maps to digital unity gain
 const HEARING_DB = 28;                     // below this an object is inaudible (culled)
 // source levels, dB SPL at 1 m
-export const LEVELS = { explosion: 194, motor: 180, incoming: 158, whistle: 160, sonicBoom: 168, separation: 150, pip: 104, hydraulic: 100, debris: 150 };
+export const LEVELS = { jet: 150, explosion: 194, motor: 180, incoming: 158, whistle: 160, sonicBoom: 168, separation: 150, pip: 104, hydraulic: 100, debris: 150 };
 
 export function splAt(level, worldDist) {
     const da = Math.max(1, worldDist * ACOUSTIC_SCALE);
@@ -450,6 +450,54 @@ export function startEngine(x, y, z) {
             g.gain.setTargetAtTime(0.0001, t, 0.25);
             n.stop(t + 2.5); crackle.stop(t + 2.5); sub.stop(t + 2.5); lfo.stop(t + 2.5); lfo2.stop(t + 2.5);
             o.continuous = false; o.stopAt(t + 2.5);
+        },
+    };
+}
+
+// ---- cruise missile turbojet ----------------------------------------------------------------
+// Small turbojet: a compressor whine (two detuned tones, the second a blade-pass harmonic),
+// a hiss of intake/exhaust noise and a low rumble. The delay line gives it a Doppler drop as it
+// passes; `power` raises the pitch in the terminal dive.
+export function startTurbojet(x, y, z) {
+    if (!ctx) return null;
+    const o = new AudioObject(x, y, z, { level: LEVELS.jet, lfe: 0.25, rev: 0.6 });
+    o.continuous = true;
+    const out = ctx.createGain(); out.gain.value = 0.0001; out.connect(o.input);
+    const mk = (type, f, g) => { const os = ctx.createOscillator(); os.type = type; os.frequency.value = f; const gg = ctx.createGain(); gg.gain.value = g; os.connect(gg); gg.connect(out); return os; };
+    const w1 = mk('sawtooth', 2350, 0.05), w2 = mk('triangle', 2390 * 1.5, 0.035);
+    const vib = ctx.createOscillator(), vibG = ctx.createGain(); vib.frequency.value = 6.5; vibG.gain.value = 14;
+    vib.connect(vibG); vibG.connect(w1.frequency); vibG.connect(w2.frequency);
+    const hiss = noise('pink'); const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 0.5;
+    const hg = ctx.createGain(); hg.gain.value = 0.9; hiss.connect(bp); bp.connect(hg); hg.connect(out);
+    const rum = noise(); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
+    const rg = ctx.createGain(); rg.gain.value = 0.9; rum.connect(lp); lp.connect(rg); rg.connect(out);
+    const t0 = ctx.currentTime;
+    out.gain.setValueAtTime(0.0001, t0); out.gain.exponentialRampToValueAtTime(0.9, t0 + 0.8);
+    // spool-up: the whine climbs from a low growl
+    w1.frequency.setValueAtTime(600, t0); w1.frequency.exponentialRampToValueAtTime(2350, t0 + 1.2);
+    w2.frequency.setValueAtTime(900, t0); w2.frequency.exponentialRampToValueAtTime(3585, t0 + 1.2);
+    for (const n of [w1, w2, vib]) n.start(t0);
+    hiss.start(t0, Math.random() * 2); rum.start(t0, Math.random() * 2);
+    let stopped = false, lastP = 1;
+    return {
+        obj: o,
+        update(pos, power = 1) {
+            if (stopped) return;
+            o.setPos(pos);
+            if (Math.abs(power - lastP) > 0.01 && ctx.currentTime > t0 + 1.3) {
+                lastP = power;
+                const t = ctx.currentTime;
+                w1.frequency.setTargetAtTime(2350 * power, t, 0.4);
+                w2.frequency.setTargetAtTime(3585 * power, t, 0.4);
+                bp.frequency.setTargetAtTime(1500 * power, t, 0.4);
+            }
+        },
+        stop() {
+            if (stopped) return; stopped = true;
+            const t = ctx.currentTime;
+            out.gain.setTargetAtTime(0.0001, t, 0.02);
+            for (const n of [w1, w2, vib, hiss, rum]) n.stop(t + 0.4);
+            o.continuous = false; o.stopAt(t + 0.4);
         },
     };
 }
