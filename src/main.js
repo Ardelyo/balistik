@@ -6,7 +6,7 @@ import { SkySystem } from './engine/sky.js';
 import { Terrain } from './engine/terrain.js';
 import { Post } from './engine/post.js';
 import { LightPool } from './engine/lightPool.js';
-import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, playFireOrder, playCountdownPip, setAmbient, playSiren, playThreatBeep, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
+import { initAudio, updateListener, playExplosion, playUIClick, startEngine, playSeparation, playHydraulic, setMuted, startIncoming, playIncomingWhistle, playSonicBoom, startTurbojet, startBuzz, playFireOrder, playCountdownPip, setAmbient, playSiren, playThreatBeep, setAudioLayout, audioLayouts, getAudioLayout, getSPL, maxOutputChannels } from './engine/audio.js';
 import { initParticles, updateParticles, FX } from './game/particles.js';
 import { MissileManager } from './game/arsenal.js';
 import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/missileTypes.js';
@@ -138,7 +138,7 @@ function startWar() {
     const props = new Props(scene, { shadows: Q.shadows, low: Q.name === 'low' });
     for (const s of war.defense.sites) props.revetment(s.pos.x, s.pos.z, 7.5, Math.PI * 1.15, -Math.PI / 2, 3);
     for (const g of war.defense.guns) props.revetment(g.pos.x, g.pos.z, 4.2, Math.PI * 1.3, -Math.PI / 2, 2);
-    for (const t of W.battery.tels) props.revetment(t.worldPos.x, t.worldPos.z, 11, Math.PI * 0.9, -Math.PI / 2, 2);
+    for (const t of W.battery.tels.filter(t => !t.extra)) props.revetment(t.worldPos.x, t.worldPos.z, 11, Math.PI * 0.9, -Math.PI / 2, 2);
     props.drums(WAR.base.x - 48, WAR.base.z + 10, 9); props.drums(WAR.base.x + 50, WAR.base.z - 20, 6);
     props.drums(W.batteryCenter.x - 20, W.batteryCenter.z + 40, 8);
     props.build();
@@ -517,7 +517,7 @@ function fire() {
     const tg = scatterTargets(state.target, state.count, spec.scatter);
     if (!W.battery.fire(tg, spec.id)) { toast('PELUNCUR UNTUK RUDAL INI SUDAH HANCUR · GANTI TIPE', true); return; }
     if (war) war.spend(state.count);
-    for (const tel of W.battery.tels) if (tel.state === 'TRAVEL') playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
+    for (const tel of W.battery.tels) if (tel.state === 'TRAVEL' && tel.queue.length) playHydraulic(tel.worldPos.x, tel.worldPos.y + 2, tel.worldPos.z, 8);
     toast(warn || `PERINTAH TEMBAK · ${state.count} × ${spec.short}${spec.nuclear ? ' · ' + state.yieldKt + ' kt' : ''}`, !!warn);
     if (run && run.ammo > 0 && state.count > run.ammo) setCount(run.ammo);
 }
@@ -650,7 +650,9 @@ let hudT = 0;
 function updateHUD(force) {
     const h = state.time * 24, hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
     $('timeLbl').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-    const bh = W.battery.tels.map(t => {
+    // the main five, plus the era launcher of the selected weapon (the rest stay out of the list)
+    const shown = W.battery.tels.filter(t => !t.extra || t.family === state.focusFam);
+    const bh = shown.map(t => {
         const cls = t.dead ? 'dead' : t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy';
         const typ = t.family === 'TEL' ? (t.missile ? missileType(t.missile.spec.id).short : '—') : missileType(t.type).short;
         return `<div class="row ${t.family === state.focusFam ? 'focus' : 'dim'}"><span class="k">${t.name}<em>${typ}</em></span><span class="${cls}">${t.dead ? 'HANCUR' : t.statusText + (t.queue.length ? ' · ' + t.queue.length : '')}</span></div>`;
@@ -663,8 +665,8 @@ function updateHUD(force) {
     const [s0, d0] = windText(10), [s1, d1] = windText(700);
     $('windLbl').textContent = `${s0.toFixed(1)} m/s ↓${d0.toFixed(0).padStart(3, '0')}° · ATAS ${s1.toFixed(0)} m/s ↓${d1.toFixed(0).padStart(3, '0')}°`;
     // phones: one compact launcher row (a square per TEL) instead of three status lines
-    const ready = W.battery.tels.filter(t => !t.dead && (t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL')).length;
-    $('telDots').innerHTML = W.battery.tels.map(t => `<i class="${t.dead ? 'dead' : t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy'}${t.family === state.focusFam ? '' : ' dim'}"></i>`).join('') + `<b>${ready}/${W.battery.tels.length} SIAP</b>`;
+    const ready = shown.filter(t => !t.dead && (t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL')).length;
+    $('telDots').innerHTML = shown.map(t => `<i class="${t.dead ? 'dead' : t.state === 'READY' || t.state === 'READY_LOW' || t.state === 'TRAVEL' ? 'ready' : 'busy'}${t.family === state.focusFam ? '' : ' dim'}"></i>`).join('') + `<b>${ready}/${shown.length} SIAP</b>`;
     const st = W.targets.stats; $('killLbl').textContent = `${st.destroyed}/${st.total}`;
     updateMissionHUD();
     updateWarHUD();
@@ -956,6 +958,13 @@ function simulate(dt) {
         if (!m.alive) continue;
         if (m.spec.kind === 'cruise') {
             // turbojet whine once the booster drops away
+            if (m.spec.pulsejet) {
+                // the pulsejet rattles until the dive begins, then goes silent
+                if (m.phase === 'CRUISE' && !m.jet && !m.jetCut) m.jet = startBuzz(m.pos.x, m.pos.y, m.pos.z, 'pulse');
+                if (m.phase === 'TERMINAL' && m.jet) { m.jet.stop(); m.jet = null; m.jetCut = true; }
+                if (m.jet) m.jet.update(m.pos);
+                continue;
+            }
             if (m.phase !== 'BOOST' && m.phase !== 'IGNITION' && !m.jet) m.jet = startTurbojet(m.pos.x, m.pos.y, m.pos.z);
             if (m.jet) m.jet.update(m.pos, 0.8 + 0.45 * m.throttle * m.spool);
             continue;

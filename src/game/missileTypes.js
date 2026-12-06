@@ -202,7 +202,114 @@ export const MISSILE_TYPES = {
     },
 };
 
-export const TYPE_ORDER = ['LIQ', 'SOL', 'CLU', 'PEN', 'HGV', 'NUK', 'CRU', 'RKT', 'TBX'];
+// ---------------------------------------------------------------------------
+// Historical-style and future types. All names and designs are original; each one only borrows
+// the feel of its era. Flight numbers are derived from the base rounds above and tuned for play.
+// ---------------------------------------------------------------------------
+const R0 = MISSILE_TYPES.RKT, L0 = MISSILE_TYPES.LIQ, S0 = MISSILE_TYPES.SOL, C0 = MISSILE_TYPES.CRU;
+const rocket = (o) => ({ ...R0, kind: 'ballistic', model: 'rocket', unitary: true, rvY: 0, ...o, rvLen: o.len, boosterLen: o.len, camY: o.len * 0.85, noseCam: o.len * 0.95 });
+const cruise = (o) => ({ ...C0, kind: 'cruise', model: 'cruise', ...o });
+const dimPlume = { inner: [0.05, 0.1, 1.4], outer: [0.3, 0.1, 3.5], solid: 1, flare: 0xffc070 };
+const powderTrail = { a: 0.75, size: 0.9, r: 0.82, g: 0.8, b: 0.76 };
+
+Object.assign(MISSILE_TYPES, {
+    // ---- KUNO
+    ARW: rocket({ id: 'ARW', era: 'KUNO', launcher: 'HIVE', name: 'PA-1 PANAH API', short: 'PANAH API', role: 'SALVO KUNO',
+        blurb: 'Puluhan panah roket bubuk mesiu dari gerobak sarang lebah. Kecil dan tidak akurat, tapi banyak.',
+        stats: { power: 1, acc: 1, speed: 1, prep: 4 }, len: 1.6, r: 0.05,
+        warhead: { W: 6, scale: 0.2 }, scatter: 3.5, termAcc: 0, termN: 0, maxSalvo: 30, theta: [42, 40, 38],
+        plume: dimPlume, trail: powderTrail, light: [1.0, 0.6, 0.3],
+        skin: { base: '#7a5a34', band: '#2a2018', label: '火', fin: [0.12, 0.3] } }),
+    CGR: rocket({ id: 'CGR', era: 'KUNO', launcher: 'FRAME', name: 'TB-2 ROKET TABUNG BESI', short: 'TABUNG BESI', role: 'ROKET KUNO',
+        blurb: 'Tabung besi berisi mesiu dengan tongkat pemandu panjang. Lintasan liar, sering meleset jauh.',
+        stats: { power: 2, acc: 1, speed: 2, prep: 3 }, len: 2.0, r: 0.1,
+        warhead: { W: 25, scale: 0.35 }, scatter: 2.8, termAcc: 0, termN: 0, maxSalvo: 6, theta: [45, 42, 40],
+        plume: dimPlume, trail: { ...powderTrail, size: 1.2 }, light: [1.0, 0.6, 0.3],
+        skin: { base: '#3a3632', band: '#6b5a40', label: 'BESI', fins: 0, stick: 3.2 } }),
+    HAL: rocket({ id: 'HAL', era: 'KUNO', launcher: 'TRIPOD', name: 'TR-3 ROKET TRIPOD', short: 'TRIPOD', role: 'ROKET KUNO',
+        blurb: 'Roket berputar dari tripod besi: berasap tebal, mendesis, kepala ledak bulat.',
+        stats: { power: 2, acc: 2, speed: 2, prep: 3 }, len: 1.8, r: 0.13,
+        warhead: { W: 30, scale: 0.38 }, scatter: 2.6, termAcc: 0, termN: 0, maxSalvo: 3, theta: [46, 44, 42],
+        plume: dimPlume, trail: { ...powderTrail, a: 0.9, size: 1.5 }, light: [1.0, 0.6, 0.3],
+        skin: { base: '#55524c', band: '#a38a52', label: 'TR-3', fins: 0 } }),
+    // ---- PD I
+    LPR: rocket({ id: 'LPR', era: 'PD I', launcher: 'POLE', name: 'AB-14 ROKET ANTIBALON', short: 'ANTIBALON', role: 'ROKET PD I',
+        blurb: 'Roket kecil dari rak di antara tiang, ditembakkan curam ke langit lalu jatuh ke sasaran.',
+        stats: { power: 1, acc: 2, speed: 2, prep: 4 }, len: 1.4, r: 0.07,
+        warhead: { W: 12, scale: 0.26 }, scatter: 2.4, termAcc: 0, termN: 0, maxSalvo: 8, twr: 32, theta: [62, 58, 55],
+        plume: dimPlume, trail: powderTrail, light: [1.0, 0.65, 0.35],
+        skin: { base: '#6a6d5a', band: '#c8c0a0', label: 'AB-14', fin: [0.1, 0.25], stick: 1.6 } }),
+    MRT: rocket({ id: 'MRT', era: 'PD I', launcher: 'MORTAR', name: 'MP-17 MORTIR PARIT', short: 'MORTIR', role: 'LENGKUNG TINGGI',
+        blurb: 'Proyektil gemuk dari mortir di lubang parit. Terbang tinggi dan lambat, jatuh nyaris tegak.',
+        stats: { power: 3, acc: 2, speed: 1, prep: 3 }, len: 1.3, r: 0.24,
+        warhead: { W: 70, scale: 0.55 }, scatter: 1.2, termAcc: 0, termN: 0, maxSalvo: 1, twr: 34, theta: [76, 74, 72],
+        plume: { ...dimPlume, inner: [0.01, 0.01, 0.1], outer: [0.01, 0.01, 0.1] }, trail: { a: 0.08, size: 0.5, r: 0.7, g: 0.7, b: 0.7 }, light: [0.4, 0.3, 0.2],
+        skin: { base: '#2f3329', band: '#8a1c1c', label: 'MP-17', fin: [0.18, 0.3] } }),
+    // ---- PD II
+    V2L: { ...L0, id: 'V2L', era: 'PD II', launcher: 'ERECT', name: 'A-4 ROKET CAIR PERTAMA', short: 'CAIR PERTAMA', role: 'BALISTIK AWAL',
+        blurb: 'Rudal cair raksasa bersirip dari meja tembak bundar. Persiapan lama, ledakan besar, tidak akurat.',
+        stats: { power: 5, acc: 1, speed: 4, prep: 1 }, warhead: { W: 520, scale: 1.05 }, scatter: 2.4, termAcc: 0, termN: 0, maxSalvo: 1, erectDur: 8 },
+    PJB: cruise({ id: 'PJB', era: 'PD II', launcher: 'RAMP', name: 'FZ-1 BOM TERBANG', short: 'BOM TERBANG', role: 'PULSEJET',
+        blurb: 'Bom terbang pulsejet dari landasan ketapel. Lambat dan berdengung; saat mesin mati, ia menukik.',
+        stats: { power: 4, acc: 2, speed: 1, prep: 3 }, pulsejet: true, vCruise: 30, cruiseAgl: 45,
+        warhead: { W: 380, scale: 0.9 }, scatter: 1.4, maxSalvo: 1, tint: '#7d8160', wingScale: 1.3 }),
+    KAT: rocket({ id: 'KAT', era: 'PD II', launcher: 'RAIL', name: 'RS-16 SALVO REL', short: 'SALVO REL', role: 'SALVO PD II',
+        blurb: 'Enam belas roket dari rel-rel di atas truk kargo, ditembakkan beruntun dalam beberapa detik.',
+        stats: { power: 2, acc: 2, speed: 3, prep: 4 }, len: 1.9, r: 0.08,
+        warhead: { W: 30, scale: 0.38 }, scatter: 2.0, termAcc: 0, termN: 0, maxSalvo: 16, theta: [48, 45, 43],
+        plume: dimPlume, trail: { ...powderTrail, a: 0.6 }, light: [1.0, 0.7, 0.4],
+        skin: { base: '#4a5038', band: '#2b2b25', label: 'RS-16', fin: [0.14, 0.3] } }),
+    NBW: rocket({ id: 'NBW', era: 'PD II', launcher: 'SIX', name: 'RW-6 MORTIR ROKET', short: 'ROKET 6 LARAS', role: 'SALVO PD II',
+        blurb: 'Enam laras melingkar di kereta beroda dua. Raungannya khas, salvo cepat jarak dekat.',
+        stats: { power: 3, acc: 2, speed: 2, prep: 4 }, len: 1.3, r: 0.15,
+        warhead: { W: 45, scale: 0.45 }, scatter: 1.8, termAcc: 0, termN: 0, maxSalvo: 6, theta: [46, 44, 42],
+        plume: dimPlume, trail: { ...powderTrail, a: 0.85, size: 1.3 }, light: [1.0, 0.7, 0.4],
+        skin: { base: '#5d5a46', band: '#b8a24a', label: 'RW-6', fins: 0 } }),
+    // ---- PERANG DINGIN
+    TAC: { ...S0, id: 'TAC', era: 'P. DINGIN', launcher: 'TRACK', name: 'R-8 RUDAL TAKTIS', short: 'TAKTIS AWAL', role: 'BALISTIK',
+        blurb: 'Rudal taktis generasi awal dari kendaraan rantai. Lintasan sederhana, presisi sedang.',
+        stats: { power: 4, acc: 2, speed: 4, prep: 2 }, warhead: { W: 420, scale: 0.95 }, scatter: 1.5, termAcc: 8, maxSalvo: 1, erectDur: 6,
+        skin: { base: '#5a6148', fwd: '#454b36', label: 'R-8  ★  1-1', band: '#c8c8b0' } },
+    GCM: cruise({ id: 'GCM', era: 'P. DINGIN', launcher: 'TRAILER', name: 'SK-5 JELAJAH BESAR', short: 'JELAJAH BESAR', role: 'JELAJAH',
+        blurb: 'Rudal jelajah besar dari rel trailer panjang. Lebih lambat dari KJ-3, hulu ledak jauh lebih besar.',
+        stats: { power: 4, acc: 3, speed: 1, prep: 2 }, len: 9.4, r: 0.4, airLen: 7.6, boosterLen: 1.8, vCruise: 36, cruiseAgl: 22,
+        warhead: { W: 480, scale: 1.0 }, scatter: 0.5, maxSalvo: 1, tint: '#9aa08e', wingScale: 0.85 }),
+    // ---- MODERN
+    PRC: rocket({ id: 'PRC', era: 'MODERN', launcher: 'PODS', name: 'GR-12 ROKET PRESISI', short: 'ROKET PRESISI', role: 'ARTILERI',
+        blurb: 'Roket artileri yang mengoreksi arah di udara. Dua pod kotak berisi 12 roket, sangat akurat.',
+        stats: { power: 2, acc: 5, speed: 4, prep: 4 }, len: 3.9, r: 0.12,
+        warhead: { W: 90, scale: 0.5 }, scatter: 0.15, termAcc: 48, termN: 4.5, maxSalvo: 12,
+        skin: { base: '#5e624c', band: '#d8d0a0', label: 'GR-12 ◆' } }),
+    CTR: cruise({ id: 'CTR', era: 'MODERN', launcher: 'BOX', name: 'PK-4 RUDAL KONTAINER', short: 'KONTAINER', role: 'JELAJAH',
+        blurb: 'Peti kemas biasa yang atapnya terbuka lalu menembakkan 4 rudal jelajah.',
+        stats: { power: 2, acc: 5, speed: 1, prep: 3 }, warhead: { W: 260, scale: 0.75 }, scatter: 0.2, maxSalvo: 4, tint: '#8a8c84' }),
+    LMU: cruise({ id: 'LMU', era: 'MODERN', launcher: 'LIGHT12', name: 'DR-12 AMUNISI MELAYANG', short: 'MELAYANG', role: 'DRONE',
+        blurb: 'Dua belas amunisi kecil bersayap dari truk ringan. Terbang pelan dan rendah, lalu menukik tepat.',
+        stats: { power: 1, acc: 5, speed: 1, prep: 5 }, len: 2.6, r: 0.11, airLen: 2.1, boosterLen: 0.5, vCruise: 30, cruiseAgl: 40,
+        warhead: { W: 30, scale: 0.35 }, scatter: 0.3, maxSalvo: 12, wingScale: 1.5, tint: '#6f735f' }),
+    LTM: rocket({ id: 'LTM', era: 'MODERN', launcher: 'LIGHT2', name: 'LR-2 RUDAL RINGAN', short: 'RUDAL RINGAN', role: 'CEPAT',
+        blurb: 'Rudal ringan dari truk 4×4 dengan dua tabung. Sangat cepat siap dan lincah.',
+        stats: { power: 2, acc: 4, speed: 5, prep: 5 }, len: 3.4, r: 0.15, twr: 34,
+        warhead: { W: 70, scale: 0.48 }, scatter: 0.3, termAcc: 40, maxSalvo: 2,
+        skin: { base: '#7d806e', band: '#2a2a26', label: 'LR-2' } }),
+    // ---- MASA DEPAN
+    RGN: rocket({ id: 'RGN', era: 'MASA DEPAN', launcher: 'RAILGUN', name: 'EM-1 RAILGUN', short: 'RAILGUN', role: 'KINETIK',
+        blurb: 'Proyektil logam ditembakkan secara elektromagnetik. Sangat cepat, tanpa asap, hanya kilatan biru.',
+        stats: { power: 3, acc: 4, speed: 5, prep: 4 }, len: 0.9, r: 0.08, twr: 34, theta: [40, 36, 33],
+        warhead: { W: 160, scale: 0.6 }, scatter: 0.2, termAcc: 30, maxSalvo: 4,
+        plume: { inner: [0.01, 0.01, 0.1], outer: [0.01, 0.01, 0.1], solid: 0, flare: 0x88ccff }, trail: { a: 0.05, size: 0.3, r: 0.7, g: 0.85, b: 1 }, light: [0.4, 0.7, 1.0],
+        skin: { base: '#9aa0a8', band: '#3a6aa8', label: 'EM', fins: 0, noCanard: true } }),
+    SWM: rocket({ id: 'SWM', era: 'MASA DEPAN', launcher: 'SWARM', name: 'KW-20 PEMBAWA KAWANAN', short: 'KAWANAN', role: 'AREA LUAS',
+        blurb: 'Roket pembawa yang membuka di udara dan menebar 20 drone kecil ke area yang luas.',
+        stats: { power: 3, acc: 3, speed: 3, prep: 3 }, len: 4.6, r: 0.24, theta: [72, 70, 68], twr: 32,
+        warhead: { W: 30, scale: 0.32 }, cluster: { count: 20, agl: 150, spread: 15, W: 30, scale: 0.32 }, scatter: 0.6, maxSalvo: 1,
+        skin: { base: '#3c4048', band: '#6ad0ff', label: 'KW-20 ✱' } }),
+});
+for (const k of ['LIQ', 'SOL', 'CLU', 'PEN', 'HGV', 'NUK', 'CRU', 'RKT', 'TBX']) MISSILE_TYPES[k].era = 'UTAMA';
+
+export const ERAS = ['UTAMA', 'KUNO', 'PD I', 'PD II', 'P. DINGIN', 'MODERN', 'MASA DEPAN'];
+
+export const TYPE_ORDER = ['LIQ', 'SOL', 'CLU', 'PEN', 'HGV', 'NUK', 'CRU', 'RKT', 'TBX', 'ARW', 'CGR', 'HAL', 'LPR', 'MRT', 'V2L', 'PJB', 'KAT', 'NBW', 'TAC', 'GCM', 'PRC', 'CTR', 'LMU', 'LTM', 'RGN', 'SWM'];
 export const DEFAULT_TYPE = 'LIQ';
 export function missileType(id) { return MISSILE_TYPES[id] || MISSILE_TYPES[DEFAULT_TYPE]; }
 
@@ -210,4 +317,10 @@ export const LAUNCHERS = {
     TEL: { id: 'TEL', name: 'TEL 8×8', desc: 'Truk penegak-peluncur' },
     KJ: { id: 'KJ', name: 'PELUNCUR TABUNG', desc: '4 tabung miring, rudal jelajah' },
     RA: { id: 'RA', name: 'PELUNCUR ROKET', desc: '8 tabung, salvo cepat (roket / termobarik)' },
+    HIVE: { id: 'HIVE', name: 'GEROBAK SARANG LEBAH' }, FRAME: { id: 'FRAME', name: 'RANGKA KAYU' }, TRIPOD: { id: 'TRIPOD', name: 'TRIPOD BESI' },
+    POLE: { id: 'POLE', name: 'GEROBAK RAK TIANG' }, MORTAR: { id: 'MORTAR', name: 'LUBANG MORTIR' },
+    ERECT: { id: 'ERECT', name: 'TRAILER PENEGAK' }, RAMP: { id: 'RAMP', name: 'LANDASAN KETAPEL' }, RAIL: { id: 'RAIL', name: 'TRUK REL' }, SIX: { id: 'SIX', name: 'KERETA 6 LARAS' },
+    TRACK: { id: 'TRACK', name: 'KENDARAAN RANTAI' }, TRAILER: { id: 'TRAILER', name: 'TRAILER REL' },
+    PODS: { id: 'PODS', name: 'RANTAI DUA POD' }, BOX: { id: 'BOX', name: 'TRUK PETI KEMAS' }, LIGHT12: { id: 'LIGHT12', name: '4×4 12 TABUNG' }, LIGHT2: { id: 'LIGHT2', name: '4×4 DUA TABUNG' },
+    RAILGUN: { id: 'RAILGUN', name: 'TRUK RAILGUN' }, SWARM: { id: 'SWARM', name: 'TRUK PETI LIPAT' },
 };

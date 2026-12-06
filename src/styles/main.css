@@ -144,6 +144,10 @@ button { font-family: inherit; color: inherit; cursor: pointer; border: 0; backg
 #wpn-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); padding: 8px; background: rgba(14, 12, 9, .94); border: 1px solid var(--amber-dim); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); backdrop-filter: blur(6px); z-index: 20; }
 #wpn-pop[hidden] { display: none; }
 #wpn-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+#wpn-row .wpn[hidden] { display: none; }
+#wpn-eras { display: flex; gap: 3px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+#wpn-eras button { flex: 0 0 auto; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); background: rgba(0, 0, 0, .2); color: var(--amber-dim); font-size: 8.5px; letter-spacing: .12em; white-space: nowrap; }
+#wpn-eras button.on { color: #fff1d6; border-color: var(--amber); background: var(--amber-faint); }
 .wpn { min-height: 46px; padding: 4px 2px 3px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 1px solid var(--line); color: var(--amber-dim); background: rgba(0, 0, 0, .18); transition: background .15s, color .15s, border-color .15s; }
 .wpn svg { width: 40px; height: 14px; opacity: .8; }
 .wpn b { font-size: 9px; letter-spacing: .08em; font-weight: 700; }

@@ -82,7 +82,7 @@ export class WarRun {
         this.enemy = new Battery(scene, { shadows: ctx.Q.shadows, layout });
         this.enemy.tels.forEach((t, i) => { t.enemy = true; t.ai = { hide: WAR.enemyLaunchers[i].hide, scootAt: null, drive: null, shots: 0 }; t.hp = 1; });
         this.enemy.onLaunch = (tel, model, target) => ctx.onEnemyLaunch(tel, model, target);
-        for (const t of ctx.battery.tels) t.hp = 1;
+        for (const t of this.ownTels) t.hp = 1;
         // the enemy's own radar (RADAR DELTA): without it their aim gets worse
         const rd = targets.compounds.find(c => c.name === 'RADAR DELTA');
         this.enemyRadar = rd ? rd.structures.find(s => s.type === 'radar') : null;
@@ -113,8 +113,10 @@ export class WarRun {
     }
     cityPct(c) { const n = c.structures.length; return n ? c.structures.reduce((a, s) => a + this._standing(s), 0) / n : 1; }
     get civLost() { let n = 0; for (const c of this.cities) for (const s of c.structures) if (!s.alive) n++; return n; }
+    // the war is fought with the main battery only (the era launchers stay parked out of it)
+    get ownTels() { return this.ctx.battery.tels.filter(t => !t.extra); }
     get enemyAlive() { return this.enemy.tels.filter(t => !t.dead).length; }
-    get ownAlive() { return this.ctx.battery.tels.filter(t => !t.dead).length; }
+    get ownAlive() { return this.ownTels.filter(t => !t.dead).length; }
     get threats() { const a = this.ctx.missiles.list.filter(m => m.alive && m.enemy); for (const t of this.plus.list) if (t.alive) a.push(t); return a; }
     // the radar is up and emitting (the player can switch it off to hide from radar hunters)
     get radarActive() { return this.radar.alive && this.plus.radarOn; }
@@ -123,7 +125,7 @@ export class WarRun {
     isDefended(p) {
         for (const c of this.cities) if (Math.hypot(p.x - c.x, p.z - c.z) < 120) return true;
         if (Math.hypot(p.x - this.base.x, p.z - this.base.z) < 80) return true;
-        for (const t of this.ctx.battery.tels) if (!t.dead && Math.hypot(p.x - t.worldPos.x, p.z - t.worldPos.z) < 45) return true;
+        for (const t of this.ownTels) if (!t.dead && Math.hypot(p.x - t.worldPos.x, p.z - t.worldPos.z) < 45) return true;
         for (const s of this.defense.sites) if (s.alive && Math.hypot(p.x - s.pos.x, p.z - s.pos.z) < 40) return true;
         for (const g of this.defense.guns) if (g.alive && Math.hypot(p.x - g.pos.x, p.z - g.pos.z) < 30) return true;
         for (const L of this.plus.lasers) if (L.alive && Math.hypot(p.x - L.pos.x, p.z - L.pos.z) < 30) return true;
@@ -134,7 +136,7 @@ export class WarRun {
         for (const c of this.cities) if (Math.hypot(p.x - c.x, p.z - c.z) < 140) return c.name;
         if (Math.hypot(p.x - this.base.x, p.z - this.base.z) < 100) return this.base.name;
         for (const s of this.defense.sites) if (Math.hypot(p.x - s.pos.x, p.z - s.pos.z) < 60) return s.name;
-        for (const t of this.ctx.battery.tels) if (Math.hypot(p.x - t.worldPos.x, p.z - t.worldPos.z) < 60) return 'BATERAI ' + t.name;
+        for (const t of this.ownTels) if (Math.hypot(p.x - t.worldPos.x, p.z - t.worldPos.z) < 60) return 'BATERAI ' + t.name;
         return null;
     }
     say(text, warn = false) { this.events.push({ text, warn }); }
@@ -154,7 +156,7 @@ export class WarRun {
             if (unit.hp <= 0) kill(unit, pos);
         };
         for (const t of this.enemy.tels) hit(t, (u, pos) => this._killLauncher(u, pos, true));
-        for (const t of this.ctx.battery.tels) hit(t, (u, pos) => this._killLauncher(u, pos, false));
+        for (const t of this.ownTels) hit(t, (u, pos) => this._killLauncher(u, pos, false));
         for (const s of this.defense.sites) hit(s, (u, pos) => { u.kill(); this._wreckFire(pos); this.say(`${u.name} HANCUR`, true); });
         for (const g of this.defense.guns) hit(g, (u, pos) => { u.kill(); this._wreckFire(pos); this.say(`${u.name} HANCUR`, true); });
         this.plus.onBlast(p, hit);
@@ -224,7 +226,7 @@ export class WarRun {
         if (this.radar.alive) L.push({ w: 4 - I * 2, p: this.radar.center, name: 'RADAR' });
         for (const l of this.plus.lasers) if (l.alive) L.push({ w: 1.6, p: l.pos, name: l.name });
         for (const s of this.defense.sites) if (s.alive) L.push({ w: 2.6, p: s.pos, name: s.name });
-        for (const t of this.ctx.battery.tels) if (!t.dead) L.push({ w: 2.2, p: t.worldPos, name: t.name });
+        for (const t of this.ownTels) if (!t.dead) L.push({ w: 2.2, p: t.worldPos, name: t.name });
         for (const g of this.defense.guns) if (g.alive) L.push({ w: 0.6, p: g.pos, name: g.name });
         for (const c of this.cities) {
             const alive = c.structures.filter(s => s.alive);

@@ -1,7 +1,7 @@
 // Weapon selector, compact: one bar shows the selected type and its launcher's readiness; tapping
 // it opens a popover with the type grid and a detail strip, which closes again on selection.
 // Nuclear types add a yield selector under the bar. Touch targets are ≥ 44 px.
-import { MISSILE_TYPES, TYPE_ORDER, LAUNCHERS, missileType } from '../game/missileTypes.js';
+import { MISSILE_TYPES, TYPE_ORDER, LAUNCHERS, ERAS, missileType } from '../game/missileTypes.js';
 
 // side silhouettes (nose to the right), drawn from the type's shape family
 function silhouette(spec) {
@@ -39,9 +39,10 @@ export class WeaponPanel {
                 <div class="seg" role="radiogroup" aria-label="Daya ledak"></div>
             </div>
             <div id="wpn-pop" hidden>
+                <div id="wpn-eras" role="tablist" aria-label="Era">${ERAS.map(e => `<button role="tab" data-era="${e}">${e}</button>`).join('')}</div>
                 <div id="wpn-row" role="radiogroup" aria-label="Tipe rudal">
                     ${TYPE_ORDER.map(id => { const sp = MISSILE_TYPES[id]; return `
-                    <button class="wpn" role="radio" data-type="${id}" aria-label="${sp.name}">
+                    <button class="wpn" role="radio" data-type="${id}" data-era="${sp.era}" aria-label="${sp.name}">
                         ${silhouette(sp)}<b>${sp.short}</b><i>${sp.role}</i>
                     </button>`; }).join('')}
                 </div>
@@ -61,9 +62,18 @@ export class WeaponPanel {
             b.addEventListener('pointerenter', () => this._detail(missileType(b.dataset.type)));
             b.addEventListener('pointerleave', () => this.cur && this._detail(this.cur));
         }
+        this.eraBtns = [...root.querySelectorAll('#wpn-eras button')];
+        for (const b of this.eraBtns) b.addEventListener('click', (e) => { e.stopPropagation(); this.showEra(b.dataset.era); });
         this.pop.addEventListener('click', (e) => e.stopPropagation());
         document.addEventListener('click', () => this.toggle(false));
         document.addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.isOpen) { e.stopPropagation(); this.toggle(false); } }, true);
+    }
+
+    // show the cards of one era
+    showEra(era) {
+        this.era = era;
+        for (const b of this.eraBtns) { const on = b.dataset.era === era; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+        for (const b of this.buttons) b.hidden = b.dataset.era !== era;
     }
 
     get isOpen() { return !this.pop.hidden; }
@@ -71,12 +81,12 @@ export class WeaponPanel {
         this.pop.hidden = !open;
         this.bar.setAttribute('aria-expanded', open);
         this.root.classList.toggle('open', open);
-        if (open && this.cur) this._detail(this.cur);
+        if (open && this.cur) { this._detail(this.cur); this.showEra(this.cur.era || 'UTAMA'); }
     }
 
     _detail(sp) {
         const kg = sp.nuclear ? `${this.yieldKt} kt` : `${sp.warhead.W * (sp.cluster ? sp.cluster.count : 1)} kg`;
-        this.root.querySelector('#wpnName').innerHTML = `${sp.name} <small>${LAUNCHERS[sp.launcher].name} · ${kg}</small>`;
+        this.root.querySelector('#wpnName').innerHTML = `${sp.name} <small>${sp.era && sp.era !== 'UTAMA' ? sp.era + ' · ' : ''}${LAUNCHERS[sp.launcher].name} · ${kg}</small>`;
         for (const em of this.root.querySelectorAll('#wpnStats em')) {
             const v = sp.stats[em.dataset.k];
             [...em.children].forEach((u, i) => u.classList.toggle('f', i < v));

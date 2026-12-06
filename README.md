@@ -162,6 +162,21 @@ Tekan `6` atau `P` (atau putar chip **KAM**). Kamu menjadi prajurit yang berjala
 - **Kualitas grafis**: preset LOW, MEDIUM, dan HIGH (LOW otomatis di ponsel) dan resolusi adaptif untuk menjaga frame rate.
 
 
+## Rudal per era (Mode Bebas)
+
+Pemilih rudal punya tab era. Setiap rudal punya peluncur sendiri yang diparkir dalam dua baris di belakang baterai utama. Semua desain dan nama orisinal, hanya meminjam gaya eranya, dan angkanya dibuat untuk permainan.
+
+| Era | Rudal | Peluncur |
+|---|---|---|
+| KUNO | PA-1 Panah Api (salvo 30) · TB-2 Roket Tabung Besi (bertongkat) · TR-3 Roket Tripod | gerobak sarang lebah · rangka kayu · tripod besi |
+| PD I | AB-14 Roket Antibalon · MP-17 Mortir Parit | gerobak rak tiang · lubang mortir berkarung pasir |
+| PD II | A-4 Roket Cair Pertama · FZ-1 Bom Terbang (pulsejet) · RS-16 Salvo Rel · RW-6 Mortir Roket 6 Laras | trailer penegak + meja tembak · landasan ketapel · truk rel · kereta 6 laras |
+| P. DINGIN | R-8 Rudal Taktis · SK-5 Jelajah Besar | kendaraan rantai penegak · trailer rel |
+| MODERN | GR-12 Roket Presisi · PK-4 Rudal Kontainer · DR-12 Amunisi Melayang · LR-2 Rudal Ringan | rantai dua pod · truk peti kemas (atap membuka) · 4×4 12 tabung · 4×4 dua tabung |
+| MASA DEPAN | EM-1 Railgun · KW-20 Pembawa Kawanan | truk railgun · truk peti lipat |
+
+Peluncur era tidak ikut Mode Perang.
+
 ### Senjata tambahan (Mode Perang)
 
 Ancaman musuh baru:

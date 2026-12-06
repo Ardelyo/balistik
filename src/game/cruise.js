@@ -9,7 +9,7 @@ import { Missile, SUBSTEP } from './missile.js';
 // It leaves an inclined canister on a short solid booster; after burnout the booster drops away,
 // the wings, tail fins and ventral inlet deploy, and a small turbojet spools up.
 // ---------------------------------------------------------------------------
-function cruiseSkin() {
+function cruiseSkin(label) {
     const c = document.createElement('canvas'); c.width = 512; c.height = 1024;
     const g = c.getContext('2d');
     g.fillStyle = '#7d8178'; g.fillRect(0, 0, 512, 1024);
@@ -22,52 +22,69 @@ function cruiseSkin() {
     for (const f of [0.12, 0.3, 0.55, 0.78]) { g.beginPath(); g.moveTo(0, 1024 * f); g.lineTo(512, 1024 * f); g.stroke(); }
     for (const [x, y, w, h] of [[60, 380, 90, 60], [300, 640, 70, 90], [180, 860, 110, 50]]) g.strokeRect(x, y, w, h);
     g.fillStyle = 'rgba(20,22,18,0.85)'; g.font = 'bold 34px monospace';
-    g.save(); g.translate(250, 600); g.rotate(-Math.PI / 2); g.fillText('KJ-3  ✦  07', 0, 0); g.restore();
+    g.save(); g.translate(250, 600); g.rotate(-Math.PI / 2); g.fillText(label, 0, 0); g.restore();
     g.font = 'bold 18px monospace'; g.fillText('SAYAP · JANGAN DORONG', 50, 300);
     g.fillStyle = '#c23a20'; g.fillRect(400, 160, 40, 40);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
     return t;
 }
 
-let SH = null;
+const SHM = new Map();   // one shared geometry set per cruise type (sizes come from the spec)
 function sharedCruise(spec) {
-    if (SH) return SH;
+    if (SHM.has(spec.id)) return SHM.get(spec.id);
+    let SH;
     const R = spec.r, seg = 28, L = spec.airLen;
-    const body = new THREE.MeshStandardMaterial({ map: cruiseSkin(), roughness: 0.5, metalness: 0.3 });
+    // every fitting is sized from the base round (r 0.27, airframe 6.0 m): k scales section, kl length
+    const k = R / 0.27, kl = L / 6.0;
+    const body = new THREE.MeshStandardMaterial({ map: cruiseSkin(`${spec.name.split(' ')[0]}  ✦  07`), roughness: 0.5, metalness: 0.3 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x2b2c29, roughness: 0.55, metalness: 0.5 });
     const wing = new THREE.MeshStandardMaterial({ color: 0x737770, roughness: 0.5, metalness: 0.35, side: THREE.DoubleSide });
     const boost = new THREE.MeshStandardMaterial({ color: 0x4f5242, roughness: 0.65, metalness: 0.3 });
     const nozzle = new THREE.MeshStandardMaterial({ color: 0x1b1a18, roughness: 0.45, metalness: 0.8, side: THREE.DoubleSide });
     // fuselage: tail cone, straight body, ogive nose
     const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(R * 0.55, 0), new THREE.Vector2(R * 0.92, 0.35), new THREE.Vector2(R, 0.6)];
-    const noseStart = L - 0.95;
+    const nl = Math.min(0.95 * k * 1.2, L * 0.3), noseStart = L - nl;
+    pts[2].y = 0.35 * kl; pts[3].y = 0.6 * kl;
     pts.push(new THREE.Vector2(R, noseStart));
-    for (let i = 1; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(R * Math.cos(t * Math.PI / 2) ** 0.8, noseStart + t * 0.95)); }
+    for (let i = 1; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(R * Math.cos(t * Math.PI / 2) ** 0.8, noseStart + t * nl)); }
     const bodyGeo = new THREE.LatheGeometry(pts, seg);
     // ventral air intake (on -Z) and jet nozzle at the tail
-    const intakeGeo = new THREE.BoxGeometry(0.22, 0.75, 0.16); intakeGeo.translate(0, 1.55, -R - 0.05);
-    const lipGeo = new THREE.BoxGeometry(0.24, 0.04, 0.18); lipGeo.translate(0, 1.93, -R - 0.05);
-    const jetGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.12, 16, 1, true); jetGeo.translate(0, -0.04, 0);
+    const intakeGeo = new THREE.BoxGeometry(0.22 * k, 0.75 * kl, 0.16 * k); intakeGeo.translate(0, 1.55 * kl, -R - 0.05 * k);
+    const lipGeo = new THREE.BoxGeometry(0.24 * k, 0.04, 0.18 * k); lipGeo.translate(0, 1.93 * kl, -R - 0.05 * k);
+    const jetGeo = new THREE.CylinderGeometry(0.11 * k, 0.13 * k, 0.12 * k, 16, 1, true); jetGeo.translate(0, -0.04 * k, 0);
     // seeker window
-    const winGeo = new THREE.SphereGeometry(0.07, 12, 8); winGeo.translate(0, L - 0.05, 0);
+    const winGeo = new THREE.SphereGeometry(0.07 * k, 12, 8); winGeo.translate(0, L - 0.05 * k, 0);
     // wing: root at the pivot, span along ±X, thin (Z) with a swept leading edge
     const ws = new THREE.Shape();
     ws.moveTo(0, 0.2); ws.lineTo(1.45, 0.05); ws.lineTo(1.45, -0.12); ws.lineTo(0, -0.2); ws.closePath();
     const wingR = new THREE.ExtrudeGeometry(ws, { depth: 0.03, bevelEnabled: false });
     wingR.translate(0, 0, -0.015); // span along X, chord along Y (forward), thickness Z
+    const ws_ = k * (spec.wingScale || 1); wingR.scale(ws_, ws_, 1);
     const wingL = wingR.clone(); wingL.scale(-1, 1, 1);
     // tail fin (cruciform, X arrangement)
     const fs = new THREE.Shape();
     fs.moveTo(0, 0.3); fs.lineTo(0.42, 0.05); fs.lineTo(0.42, -0.08); fs.lineTo(0, -0.12); fs.closePath();
-    const finGeo = new THREE.ExtrudeGeometry(fs, { depth: 0.02, bevelEnabled: false }); finGeo.translate(R * 0.9, 0, -0.01);
+    const finGeo = new THREE.ExtrudeGeometry(fs, { depth: 0.02, bevelEnabled: false }); finGeo.scale(k, k, 1); finGeo.translate(R * 0.9, 0, -0.01);
     // booster under the tail
     const bL = spec.boosterLen;
     const bGeo = new THREE.CylinderGeometry(R * 1.05, R * 1.05, bL - 0.25, seg); bGeo.translate(0, (bL - 0.25) / 2 + 0.25, 0);
-    const bNozPts = []; for (let i = 0; i <= 10; i++) { const t = i / 10; bNozPts.push(new THREE.Vector2(0.1 + t * t * 0.14, 0.3 - t * 0.35)); }
+    const bNozPts = []; for (let i = 0; i <= 10; i++) { const t = i / 10; bNozPts.push(new THREE.Vector2((0.1 + t * t * 0.14) * k, (0.3 - t * 0.35) * k)); }
     const bNozGeo = new THREE.LatheGeometry(bNozPts, 20);
     const bFin = new THREE.Shape(); bFin.moveTo(0, 0); bFin.lineTo(0.26, 0.05); bFin.lineTo(0.26, 0.4); bFin.lineTo(0, 0.6); bFin.closePath();
-    const bFinGeo = new THREE.ExtrudeGeometry(bFin, { depth: 0.02, bevelEnabled: false }); bFinGeo.translate(R * 1.05, 0.25, -0.01);
-    SH = { body, dark, wing, boost, nozzle, bodyGeo, intakeGeo, lipGeo, jetGeo, winGeo, wingR, wingL, finGeo, bGeo, bNozGeo, bFinGeo };
+    const bFinGeo = new THREE.ExtrudeGeometry(bFin, { depth: 0.02, bevelEnabled: false }); bFinGeo.scale(k, k, 1); bFinGeo.translate(R * 1.05, 0.25, -0.01);
+    // pulsejet: a long open duct carried above the tail on a forward pylon and a rear fin
+    let duct = null;
+    if (spec.pulsejet) {
+        const dl = L * 0.5, dr = R * 0.62;
+        const dp = [new THREE.Vector2(dr * 0.7, 0), new THREE.Vector2(dr * 0.8, dl * 0.55), new THREE.Vector2(dr, dl * 0.8), new THREE.Vector2(dr * 1.05, dl * 0.95), new THREE.Vector2(dr * 0.75, dl)];
+        const tube = new THREE.LatheGeometry(dp, 20).translate(0, -L * 0.1, R + dr + 0.08);
+        const pyl = new THREE.BoxGeometry(0.06, 0.5 * kl, dr + 0.1).translate(0, L * 0.36, R + (dr + 0.1) / 2);
+        const rfin = new THREE.BoxGeometry(0.05, 0.6 * kl, dr + 0.1).translate(0, L * 0.02, R + (dr + 0.1) / 2);
+        duct = { tube, pyl, rfin };
+    }
+    SH = { body, dark, wing, boost, nozzle, bodyGeo, intakeGeo, lipGeo, jetGeo, winGeo, wingR, wingL, finGeo, bGeo, bNozGeo, bFinGeo, duct, kl };
+    if (spec.tint) body.color.set(spec.tint);
+    SHM.set(spec.id, SH);
     return SH;
 }
 
@@ -92,20 +109,27 @@ export function buildCruiseModel(spec) {
     add(S.winGeo, S.dark, air, false);
     const wings = [];
     for (const side of [1, -1]) {
-        const piv = new THREE.Group(); piv.position.set(0, 3.0, spec.r * 0.9); air.add(piv);
+        const piv = new THREE.Group(); piv.position.set(0, 3.0 * S.kl, spec.r * 0.9); air.add(piv);
         add(side > 0 ? S.wingR : S.wingL, S.wing, piv);
         piv.userData.side = side;
         wings.push(piv);
     }
     const fins = [];
     for (let i = 0; i < 4; i++) {
-        const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2 + Math.PI / 4; p.position.y = 0.32; air.add(p);
+        const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2 + Math.PI / 4; p.position.y = 0.32 * S.kl; air.add(p);
         const f = new THREE.Group(); p.add(f); add(S.finGeo, S.wing, f, false);
         fins.push(f);
     }
     air.position.y = spec.boosterLen;
     root.add(booster); root.add(air);
     const m = { spec, root, booster, rv: air, rvMat: bodyMat, vanes: null, rudders: [], nozzle: null, wings, fins, inlet };
+    if (S.duct) {
+        // catapult-launched: fixed straight wings, no inlet, no visible booster; the duct is the engine
+        add(S.duct.tube, S.nozzle, air); add(S.duct.pyl, S.dark, air, false); add(S.duct.rfin, S.wing, air, false);
+        inlet.visible = false;
+        booster.traverse(o => { if (o.isMesh) o.visible = false; });
+        m.fixedWings = true;
+    }
     setDeploy(m, 0);
     return m;
 }
@@ -113,6 +137,7 @@ export function buildCruiseModel(spec) {
 // 0 = wings folded along the body, fins retracted; 1 = fully deployed
 function setDeploy(m, k) {
     const e = 1 - (1 - k) ** 3;
+    if (m.fixedWings) return;
     for (const w of m.wings) w.rotation.z = -w.userData.side * (Math.PI / 2) * (1 - e);
     for (const f of m.fins) f.scale.set(0.15 + 0.85 * e, 1, 1);
     if (m.inlet) m.inlet.scale.set(1, 1, 0.25 + 0.75 * e);
