@@ -189,7 +189,14 @@ export function initAudio() {
     ctx.resume();
 }
 
-export function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05); }
+export function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 0.9 * duckK, ctx.currentTime, 0.05); }
+// the cinematic camera lowers the whole mix in the seconds before an impact
+let duckK = 1;
+export function setCineDuck(k) {
+    if (!master || Math.abs(k - duckK) < 0.02) return;
+    duckK = k;
+    if (!muted) master.gain.setTargetAtTime(0.9 * duckK, ctx.currentTime, 0.12);
+}
 
 // ---- audio objects ------------------------------------------------------------------------
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3();
@@ -665,7 +672,7 @@ export function playEarRing(k = 0.5) {
     if (master && !muted) {
         master.gain.cancelScheduledValues(t0);
         master.gain.setTargetAtTime(0.9 * (1 - 0.75 * k), t0, 0.03);
-        master.gain.setTargetAtTime(0.9, t0 + 0.6 + 2.5 * k, 0.9);
+        master.gain.setTargetAtTime(0.9 * duckK, t0 + 0.6 + 2.5 * k, 0.9);
     }
 }
 
@@ -886,4 +893,110 @@ export function playEMP() {
     f.type = 'highpass'; f.frequency.value = 3000;
     env(ng, t0 + 0.05, 0.01, 0.25, 1.4, 0.001);
     n.connect(f); f.connect(ng); ng.connect(bedIn); n.start(t0, Math.random()); n.stop(t0 + 1.6);
+}
+
+// ---- cinematic score ----------------------------------------------------------------------
+// The director's music: a low drone whose filter and level follow the tension of the story, a
+// riser in the last seconds before an impact, a heartbeat, a deep "braam" that lands with the
+// blast sound, and a breath of air on slow camera glides. It bypasses the world mix (master),
+// so the world can go quiet while the score keeps going.
+let score = null;
+function scoreBus() {
+    if (score || !ctx) return score;
+    const out = ctx.createGain(); out.gain.value = muted ? 0 : 1;
+    out.connect(ctx.destination);
+    const dLp = ctx.createBiquadFilter(); dLp.type = 'lowpass'; dLp.frequency.value = 200; dLp.Q.value = 0.8;
+    const dG = ctx.createGain(); dG.gain.value = 0;
+    dLp.connect(dG); dG.connect(out);
+    const oscs = [];
+    for (const [f, type, gain, det] of [[55, 'sawtooth', 0.5, -6], [55, 'sawtooth', 0.5, 7], [82.4, 'sawtooth', 0.32, 3], [27.5, 'sine', 1.0, 0]]) {
+        const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = det;
+        const g = ctx.createGain(); g.gain.value = gain; o.connect(g); g.connect(dLp); o.start(); oscs.push(o);
+    }
+    // slow breathing of the drone
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.09; const lg = ctx.createGain(); lg.gain.value = 60;
+    lfo.connect(lg); lg.connect(dLp.frequency); lfo.start();
+    // riser: band-passed noise sweeping up, and a rising tone
+    const rn = ctx.createBufferSource(); rn.buffer = whiteBuf; rn.loop = true;
+    const rBp = ctx.createBiquadFilter(); rBp.type = 'bandpass'; rBp.frequency.value = 500; rBp.Q.value = 1.4;
+    const rG = ctx.createGain(); rG.gain.value = 0;
+    rn.connect(rBp); rBp.connect(rG); rG.connect(out); rn.start();
+    const rt = ctx.createOscillator(); rt.type = 'sine'; rt.frequency.value = 220;
+    const rtG = ctx.createGain(); rtG.gain.value = 0; rt.connect(rtG); rtG.connect(out); rt.start();
+    score = { out, dLp, dG, rBp, rG, rt, rtG, oscs, lfo, rn, on: false };
+    return score;
+}
+export function setCineScore(on, tension = 0, riser = 0, car = 0) {
+    if (!ctx) return;
+    if (!on && !score) return;
+    const S = scoreBus(), t = ctx.currentTime;
+    const k = on ? 1 : 0;
+    S.out.gain.setTargetAtTime(muted ? 0 : 1, t, 0.1);
+    S.dG.gain.setTargetAtTime(k * (0.012 + 0.05 * tension), t, on ? 0.6 : 0.3);
+    S.dLp.frequency.setTargetAtTime(140 + 900 * tension * tension, t, 0.8);
+    S.rG.gain.setTargetAtTime(k * 0.05 * riser * riser, t, 0.15);
+    S.rBp.frequency.setTargetAtTime(400 + 5200 * riser * riser, t, 0.2);
+    S.rtG.gain.setTargetAtTime(k * 0.018 * riser, t, 0.2);
+    S.rt.frequency.setTargetAtTime(180 + 700 * riser * riser, t, 0.2);
+    // inside the dashcam car: tyre and engine rumble
+    if (!S.car) {
+        const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260;
+        const g = ctx.createGain(); g.gain.value = 0;
+        const e = ctx.createOscillator(); e.type = 'sawtooth'; e.frequency.value = 38;
+        const eg = ctx.createGain(); eg.gain.value = 0.25; e.connect(eg); eg.connect(lp);
+        n.connect(lp); lp.connect(g); g.connect(S.out); n.start(); e.start();
+        S.car = { g, e };
+    }
+    S.car.g.gain.setTargetAtTime(k * 0.09 * car, t, 0.25);
+    S.car.e.frequency.setTargetAtTime(30 + 20 * car, t, 0.4);
+}
+export function cineCue(name, delay = 0) {
+    if (!ctx || muted) return;
+    const S = scoreBus(), t0 = ctx.currentTime + Math.max(0, delay);
+    if (name === 'beat') {
+        for (const [dt, a] of [[0, 0.22], [0.16, 0.14]]) {
+            const o = ctx.createOscillator(); o.type = 'sine';
+            o.frequency.setValueAtTime(70, t0 + dt); o.frequency.exponentialRampToValueAtTime(38, t0 + dt + 0.18);
+            const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0 + dt);
+            g.gain.exponentialRampToValueAtTime(a, t0 + dt + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.25);
+            o.connect(g); g.connect(S.out); o.start(t0 + dt); o.stop(t0 + dt + 0.3);
+        }
+    } else if (name === 'braam') {
+        // a low brass-like stack that swells under the arriving blast and decays for seconds
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1400, t0); lp.frequency.exponentialRampToValueAtTime(220, t0 + 4.5);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.16, t0 + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 6);
+        lp.connect(g); g.connect(S.out);
+        const rv = ctx.createGain(); rv.gain.value = 0.5; g.connect(rv); rv.connect(reverbIn);
+        for (const [f, det] of [[36.7, 0], [36.7, 9], [55, -5], [73.4, 4], [110, -8]]) {
+            const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
+            o.connect(lp); o.start(t0); o.stop(t0 + 6.2);
+        }
+    } else if (name === 'sting') {
+        // news intro: a whoosh into a bright brass-and-bell stab with a timpani hit
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200;
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0 + 0.35);
+        g.gain.exponentialRampToValueAtTime(0.09, t0 + 0.38); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.4);
+        lp.connect(g); g.connect(S.out);
+        const rv = ctx.createGain(); rv.gain.value = 0.4; g.connect(rv); rv.connect(reverbIn);
+        for (const f of [196, 246.9, 293.7, 392, 587.3]) {
+            const o = ctx.createOscillator(); o.type = f > 400 ? 'triangle' : 'sawtooth'; o.frequency.value = f;
+            o.connect(lp); o.start(t0 + 0.35); o.stop(t0 + 2.5);
+        }
+        const tim = ctx.createOscillator(); tim.type = 'sine';
+        tim.frequency.setValueAtTime(110, t0 + 0.35); tim.frequency.exponentialRampToValueAtTime(55, t0 + 1.0);
+        const tg = ctx.createGain(); tg.gain.setValueAtTime(0.0001, t0 + 0.35);
+        tg.gain.exponentialRampToValueAtTime(0.3, t0 + 0.36); tg.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.3);
+        tim.connect(tg); tg.connect(S.out); tim.start(t0 + 0.35); tim.stop(t0 + 1.4);
+        cineCue('whoosh', delay);
+    } else if (name === 'whoosh') {
+        const n = ctx.createBufferSource(); n.buffer = pinkBuf;
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.7;
+        bp.frequency.setValueAtTime(300, t0); bp.frequency.exponentialRampToValueAtTime(1600, t0 + 0.9); bp.frequency.exponentialRampToValueAtTime(500, t0 + 1.8);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.02, t0 + 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.9);
+        n.connect(bp); bp.connect(g); g.connect(S.out); n.start(t0); n.stop(t0 + 2);
+    }
 }

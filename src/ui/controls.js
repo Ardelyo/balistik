@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { gnd, clamp, lerp, smoothstep } from '../game/config.js';
+import { Director } from './director.js';
+import { NewsDesk } from './newsdesk.js';
 
 // Camera rig with four modes + desktop & touch input + physically timed shake.
 //  FREE   : walk/fly (WASD/QE or joystick), drag to look, wheel/pinch zoom
@@ -7,10 +9,11 @@ import { gnd, clamp, lerp, smoothstep } from '../game/config.js';
 //  TEL    : orbit the launch battery
 //  TARGET : observation post near the selected target
 //  PLAYER : walk as a soldier (first or third person); the body ragdolls in blasts (game/player.js)
+//  CINE   : automatic director (ui/director.js): picks shots, lenses, cuts and glides by itself
 //  FPV    : first-person onboard camera: rear-facing body cam during boost (like real launch
 //           footage), nose cam on the warhead after separation, "signal lost" at impact
 
-export const MODES = ['FREE', 'FOLLOW', 'FPV', 'TEL', 'TARGET', 'PLAYER'];
+export const MODES = ['FREE', 'FOLLOW', 'FPV', 'TEL', 'TARGET', 'PLAYER', 'CINE', 'NEWS'];
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class CameraRig {
@@ -31,6 +34,8 @@ export class CameraRig {
         this.fpvS = null;
         this.fovWant = 58;
         this.nearDefault = camera.near;
+        this.director = new Director();
+        this.desk = new NewsDesk(this.director);
         this._bindInput();
     }
 
@@ -42,6 +47,9 @@ export class CameraRig {
             this.yaw = Math.atan2(-d.x, -d.z); this.pitch = Math.asin(clamp(d.y, -1, 1));
         }
         if (m !== 'PLAYER' && document.pointerLockElement) document.exitPointerLock();
+        if (m === 'CINE' && this.mode !== 'CINE') this.director.reset();
+        if (m === 'NEWS' && this.mode !== 'NEWS') this.desk.reset();
+        if (m !== 'NEWS' && this.mode === 'NEWS') this.desk.leave(this._world);
         this.mode = m; this.follow.init = false;
         this.fpvS = null;
     }
@@ -124,12 +132,18 @@ export class CameraRig {
     }
 
     update(dt, t, world) {
-        const cam = this.cam;
+        const cam = this.cam; this._world = world;
         let look = null;
         this.fovWant = this.mode === 'FREE' ? this.fov : this.mode === 'PLAYER' ? 74 : (this.mode === 'FOLLOW' ? 58 : 50);
         this.fpv.active = this.mode === 'FPV';
-        if (this.mode !== 'FPV') { cam.up.copy(UP); cam.near = this.mode === 'PLAYER' ? 0.1 : this.nearDefault; this.fpv.lost = 0; this.fpv.heat = 0; }
-        if (this.mode === 'FPV') {
+        if (this.mode !== 'FPV') { cam.up.copy(UP); cam.near = this.mode === 'PLAYER' ? 0.1 : (this.mode === 'CINE' && this.director.out.near) ? this.director.out.near : (this.mode === 'NEWS' && this.desk.out.near) ? this.desk.out.near : this.nearDefault; this.fpv.lost = 0; this.fpv.heat = 0; }
+        if (this.mode === 'CINE') {
+            this.director.update(dt, t, world, cam);
+            this.fovWant = this.director.out.fov;
+        } else if (this.mode === 'NEWS') {
+            this.desk.update(dt, t, world, cam);
+            this.fovWant = this.desk.out.fov;
+        } else if (this.mode === 'FPV') {
             this._fpvUpdate(dt, t, world);
         } else if (this.mode === 'FREE') {
             const sp = (this.keys.ShiftLeft || this.keys.ShiftRight) ? 60 : 16;
@@ -245,7 +259,8 @@ export class CameraRig {
             cam.rotation.y += (Math.sin(this.shakeT * 53) + Math.sin(this.shakeT * 29)) * 0.006 * s;
             cam.position.y += Math.sin(this.shakeT * 90) * 0.06 * s;
         }
-        cam.fov = lerp(cam.fov, this.fovWant, 1 - Math.exp(-dt * 6));
+        // the director owns its lens (a cut changes focal length at once)
+        cam.fov = (this.mode === 'CINE' || this.mode === 'NEWS') ? this.fovWant : lerp(cam.fov, this.fovWant, 1 - Math.exp(-dt * 6));
         cam.updateProjectionMatrix();
     }
 

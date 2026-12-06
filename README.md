@@ -203,7 +203,7 @@ Semua angka di sini dibuat untuk keseimbangan permainan, bukan data sistem sungg
 | Pilih sasaran | Klik peta taktis | Ketuk bilah peta, lalu ketuk sasaran |
 | Tembak | `F` / `Spasi` / tombol **TEMBAK** | Tombol **TEMBAK** |
 | Jumlah rudal | Tombol `−` / `+` | Tombol `−` / `+` |
-| Mode kamera | `C`, atau `1` Bebas · `2` Ikuti · `3` TEL · `4` Sasaran · `5`/`V` FPV | Chip **KAM** |
+| Mode kamera | `C`, atau `1` Bebas · `2` Ikuti · `3` TEL · `4` Sasaran · `5`/`V` FPV · `7` Sinematik | Chip **KAM** |
 | Gerak kamera bebas | `W A S D`, `Q`/`E` naik turun, `Shift` cepat | Joystick kiri |
 | Arah pandang / zoom | Seret mouse / scroll | Geser / cubit |
 | Waktu (malam, fajar, siang, senja) | `T` | Chip **WAKTU** |
@@ -218,6 +218,50 @@ Semua angka di sini dibuat untuk keseimbangan permainan, bukan data sistem sungg
 Kamera **FPV** (orang pertama) menempel pada rudal: kamera badan yang menghadap ke belakang saat fase dorong (seperti rekaman onboard peluncuran nyata), lalu kamera hidung pada hulu ledak setelah pemisahan, lengkap dengan kilau plasma saat re-entry dan layar **SINYAL HILANG** saat tumbukan. Sebelum peluncuran, kamera ini menampilkan rudal yang masih berdiri di peluncur.
 
 Kamera **IKUTI** bekerja seperti siaran langsung: kamera darat di belakang baterai saat penyalaan, kamera kejar di samping jejak saat boost, lalu pengamat darat di dekat sasaran saat hulu ledak turun.
+
+Kamera **SINEMATIK** (`7`) adalah sutradara otomatis. Kamu bermain seperti biasa, dan ia memilih sendiri shot, lensa, potongan, dan luncuran kameranya (`src/ui/director.js`):
+
+- **Babak cerita** (yang paling mendesak menang): ledakan → detik-detik sebelum jatuh → peluncuran → terbang → asap sesudahnya → peluncur bersiap → siaga.
+- **Sekitar 25 shot**: kamera rendah mendorong pelan, crane, lensa tele dari jauh, close-up detail, orbit, kamera di samping rudal, kamera menunggu di depan jalur, kamera darat menatap jejak yang datang, ledakan dari 1 km (kilatan dulu, suara menyusul), dan asap dari jauh.
+- **Tempo**: tiap shot 4–7 detik. Shot berdekatan disambung luncuran halus 1,8 detik; momen kunci (penyalaan, ledakan, detik terakhir) selalu potongan keras. Kamera menghindari kendaraan yang menghalangi.
+- **Mudah diikuti**: tiap babak disunting berurutan, dari gambar lebar ke dekat lalu sudut lain. Kamera tetap di satu sisi aksi (aturan 180°). Kalau CCTV, dashcam, atau kru berita sedang merekam saat rudal jatuh, hantaman diperlihatkan dulu lewat rekaman itu selama dua detik, baru dipotong ke kamera film. Perpindahan antar-sumber rekaman diberi gangguan sinyal singkat.
+- **Gaya rekaman**: film (layar lebar 2.39:1, grading dingin-hangat, grain) dan kamera tangan yang goyang, ditambah rekaman "asli" dari lokasi:
+  - **Dashcam**: mobil yang melaju di jalan aspal dekat lokasi, dengan kap mesin dan dasbor di bawah layar. Pengemudi mengerem mendadak saat melihat kilatan, dan mobil terguncang saat gelombang ledakan tiba. Ada teks perekam (jam, km/jam, REC) dan suara mesin dari dalam kabin.
+  - **Siaran berita KBN**: intro "BERITA TERKINI" dengan jingle, logo, label LANGSUNG dengan jam, judul dua baris yang berganti sesuai kejadian, dan teks berjalan. Operator kamera memakai lensa sangat panjang: mulai lebar, zoom masuk, sedikit kelewatan, lalu pas.
+  - **CCTV gedung**: kamera keamanan di sudut gedung dekat sasaran, 12 fps, warna pucat, nama kamera dan jam. Kalau gedungnya kena, gambarnya pecah lalu muncul **TIDAK ADA SINYAL**.
+  - **Kamera onboard**: menghadap belakang saat dorong, ke hidung saat menukik.
+  - **Rekaman warga** (tampil di siaran berita sebagai video vertikal dengan sisi buram, label REKAMAN WARGA, dan peringatan "gambar mungkin mengganggu"): warga yang merekam dengan HP ke arah ledakan, atau vlog selfie dengan sasaran di belakangnya. Saat ledakan terjadi, perekam membalik HP ke arah ledakan lalu lari. Kalau perekamnya terhempas, HP-nya ikut berguling.
+  - **Wawancara**: kru KBN mewawancarai warga dengan asap di belakangnya. Ada papan nama (nama, pekerjaan, umur, desa), kutipan bergiliran, dan wajah yang berbicara.
+  - **Warga berlari**: kamera ikut berlari di samping warga yang mengungsi.
+- **Momen sunyi**: menjelang jatuh, gambar menjadi hitam-putih, suara dunia meredup, hitungan mundur muncul, dan detak jantung terdengar. Saat ledakan ada gerak lambat sebentar, lalu dentuman dan *braam* tiba bersama suara ledakan.
+- **Musik**: dengung rendah yang tegangannya mengikuti cerita, *riser* menjelang jatuh, desir halus saat kamera meluncur.
+
+### Siaran berita langsung (kamera BERITA, tombol 8)
+
+Stasiun fiktif **KBN Berita Nusantara** siaran terus sampai kamu meluncurkan sesuatu. Di mode ini semua gambar berasal dari kamera KBN sendiri. Tidak ada shot sinematik, gerak lambat langsung, atau musik film. File: `src/ui/newsdesk.js` (produser), `newscrew.js` (kru lapangan), `newsroom.js` (set dan pemeran), `newsfigures.js` (desain karakter), `newsscript.js` (naskah).
+
+- **Karakter**: tiap orang punya busana sendiri. Ratna Kusuma (pembawa berita) memakai hijab dan blazer navy dengan mikrofon klip. Prof. Haryo Wibisono memakai batik, berkacamata, rambut beruban. Dimas Aryaputra (jubir Kemhan) memakai jas dan dasi dengan pin. Andi Prasetyo (reporter) memakai rompi dan helm PERS, earpiece, kartu pers, dan mikrofon berkubus KBN. Delapan narasumber video juga berbusana sesuai perannya, misalnya jas dokter dengan stetoskop, rompi relawan, atau batik. Wajah mereka berkedip, bibirnya bergerak mengikuti kata dari suara penyiar, dan kepalanya mengangguk saat bicara. Pembawa berita dan tamu studio saling menoleh saat berdialog.
+- **Ruangan**:
+  - Studio: meja lengkung dengan muka menyala, video wall berbingkai panel LED, kolom LED identitas KBN, rangka lampu, kamera pedestal dengan teleprompter (terlihat di shot lebar), kertas naskah, laptop, dan gelas.
+  - Ruang pers: latar lambang, mimbar dengan mikrofon berbagai stasiun, bendera, deretan wartawan, dan kamera di tripod.
+  - Ruang kerja narasumber: rak buku, jendela berkerai, ijazah, dan laptop. Kamera laptop itu menjadi sudut gambar sambungan video.
+- **Alur dialog**: tiap cerita dibuka pembawa berita. Isinya cross ke reporter (tanya-jawab lalu "kembali ke studio"), tamu studio (pertanyaan, jawaban, lalu terima kasih), konferensi pers (pernyataan resmi lalu pertanyaan wartawan), dan sambungan video (sapaan, dua pertanyaan, lalu penutup). Kamera berpindah ke siapa pun yang bicara, dan papan nama muncul saat orang itu pertama tampil. Ada 6 cerita saat tenang dan 6 cerita pascaserangan, dengan sapaan yang mengikuti jam (pagi, siang, sore, malam), nama desa terdekat, jarak reporter, dan angka korban serta pengungsi yang langsung.
+- **Interupsi**: saat ada peluncuran, tayangan berganti paket BERITA TERKINI (pita merah dan kilatan cahaya). Pembawa berita mengumumkannya, lalu siaran pindah ke lapangan.
+- **Kru lapangan**:
+  - Kamera di luar pangkalan menangkap peluncuran.
+  - Kamera tele di dataran tinggi berjarak 1,2–1,7 km.
+  - Helikopter KBN berputar dengan lensa bergyro.
+  - Reporter siaran langsung dengan mobil OB van di belakangnya.
+  - Kamera bahu yang berpaling ke langit.
+  
+  Operatornya telat mengikuti sasaran, zoom dengan tangan, dan kamera terguncang saat gelombang ledakan tiba sesuai jarak dan kecepatan suara. Di detik-detik terakhir, ruang kontrol menahan satu kamera. Reporter berkomentar langsung, lalu menoleh ke arah ledakan.
+- **Tayang ulang**: setelah ledakan, gambar yang tadi disiarkan diputar ulang dalam gerak lambat 0.5×, dengan lingkaran merah di titik hantaman.
+- **Grafis**: bug KBN, label LANGSUNG dan jam WIB, sumber kamera beserta jaraknya, papan nama, label BERITA TERKINI atau LAPORAN KHUSUS, judul, lokasi, teks berjalan, teks tertutup, bingkai sambungan video, dan label TAYANG ULANG. Tata letak menyesuaikan layar HP.
+- **Suara**: kalimat dibacakan dengan suara bahasa Indonesia bawaan browser kalau tersedia. Tombol **B** mematikan suara.
+
+### Warga sipil
+
+Desa (dan kota sendiri di Mode Perang) dihuni warga (`src/game/civilians.js`), maksimal 120 orang, digambar dengan *instancing*. Warga berjalan-jalan dan mengobrol. Saat terdengar hulu ledak datang atau ada ledakan, mereka panik dan berlari menjauh; sebagian berlindung, sebagian berhenti untuk merekam. Gelombang ledakan menghempaskan mereka sebagai ragdoll lewat medan aliran udara yang sama dengan pemain. Yang terluka parah tidak bangun lagi, dan warga lain datang menolong. Jumlah korban dan pengungsi tampil di teks berjalan berita.
 
 ## Menjalankan
 

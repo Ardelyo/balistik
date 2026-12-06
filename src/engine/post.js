@@ -25,10 +25,11 @@ const GradeShader = {
     uniforms: {
         tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.9 }, grain: { value: 0.035 }, shock: { value: 0 },
         fpv: { value: 0 }, lost: { value: 0 }, heat: { value: 0 }, aspect: { value: 1 },
+        cine: { value: 0 }, mono: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, news: { value: 0 }, dash: { value: 0 }, cctv: { value: 0 }, glitch: { value: 0 }, nosig: { value: 0 }, phone: { value: 0 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-        uniform sampler2D tDiffuse; uniform float time, vignette, grain, shock, fpv, lost, heat, aspect; varying vec2 vUv;
+        uniform sampler2D tDiffuse; uniform float time, vignette, grain, shock, fpv, lost, heat, aspect, cine, mono, fade, bars, news, dash, cctv, glitch, nosig, phone; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*13.1) * 43758.5453); }
         float h1(float x){ return fract(sin(x * 91.17 + floor(time * 24.0) * 7.31) * 43758.5453); }
         void main(){
@@ -36,22 +37,92 @@ const GradeShader = {
             vec2 c = uv - 0.5;
             // onboard camera: wide-angle barrel distortion
             float r2 = dot(c * vec2(aspect, 1.0), c * vec2(aspect, 1.0));
-            uv = 0.5 + c * (1.0 - fpv * 0.10 * r2);
+            uv = 0.5 + c * (1.0 - fpv * 0.10 * r2 - dash * 0.2 * r2 - cctv * 0.28 * r2) * (1.0 - dash * 0.06 - cctv * 0.08);
+            // feed switch / signal trouble: torn horizontal bands
+            if (glitch > 0.0) {
+                float band = floor(vUv.y * 24.0);
+                float tear = step(1.0 - glitch * 0.6, h1(band));
+                uv.x += (h1(band + 3.0) - 0.5) * 0.12 * glitch * tear;
+                uv.y += (h1(band + 7.0) - 0.5) * 0.01 * glitch;
+            }
+            // broadcast feed: a faint horizontal jitter of the video lines
+            uv.x += news * 0.0007 * sin(vUv.y * 400.0 + time * 90.0) * step(0.985, h1(floor(vUv.y * 60.0)));
             // re-entry plasma: heat shimmer in the nose-camera image
             uv += heat * 0.004 * vec2(sin(uv.y * 90.0 + time * 40.0), cos(uv.x * 70.0 + time * 33.0));
             uv += c * shock * 0.012 * sin(time * 60.0);
-            float ca = 0.0012 + shock * 0.004 + fpv * 0.0018;
+            float ca = 0.0012 + shock * 0.004 + fpv * 0.0018 + dash * 0.004 + news * 0.0008 + glitch * 0.02;
             vec3 col;
             col.r = texture2D(tDiffuse, uv + c * ca).r;
             col.g = texture2D(tDiffuse, uv).g;
             col.b = texture2D(tDiffuse, uv - c * ca).b;
+            // vertical phone footage in a horizontal broadcast: the sides are a blurred, darkened
+            // blow-up of the picture itself
+            float wph = (9.0 / 16.0) / aspect;
+            if (phone > 0.0 && abs(vUv.x - 0.5) > wph * 0.5) {
+                vec2 bu = vec2(0.5 + (vUv.x - 0.5) * wph * 0.9, 0.5 + (vUv.y - 0.5) * 0.55);
+                vec3 acc = vec3(0.0);
+                for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) acc += texture2D(tDiffuse, bu + vec2(float(i), float(j)) * vec2(0.012, 0.02)).rgb;
+                col = acc / 25.0 * 0.42;
+            }
             float v = smoothstep(0.95, 0.25, length(c) * (vignette + fpv * 0.25));
             col *= mix(0.55, 1.0, v);
             // plasma sheath glow creeping in from the frame edges
             col += heat * vec3(1.0, 0.45, 0.15) * smoothstep(0.25, 0.75, length(c)) * (0.55 + 0.25 * sin(time * 23.0));
+            // cinema grade: filmic contrast, cool shadows and warm highlights, a little less
+            // saturation; black & white for the quiet moments (a silver, slightly warm print)
+            if (cine > 0.0) {
+                float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+                vec3 g = col;
+                g = mix(g, g * vec3(0.9, 1.0, 1.1), (1.0 - smoothstep(0.0, 0.45, l)) * 0.55);
+                g = mix(g, g * vec3(1.08, 1.0, 0.88), smoothstep(0.35, 1.0, l) * 0.5);
+                g = mix(vec3(l), g, 0.86);
+                g = (g - 0.5) * 1.07 + 0.5;
+                vec3 bw = vec3(pow(max(l, 0.0), 1.15)) * vec3(1.03, 1.0, 0.94);
+                bw = (bw - 0.5) * 1.3 + 0.5;
+                g = mix(g, bw, mono);
+                col = mix(col, max(g, vec3(0.0)), cine);
+                col *= mix(1.0, 0.82 + 0.18 * v, cine);
+            }
+            // news camera: punchy video, clipped highlights, a touch of sharpness and saturation
+            if (news > 0.0) {
+                float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+                vec3 g = mix(vec3(l), col, 1.18);
+                g = (g - 0.45) * 1.12 + 0.47;
+                g = min(g, vec3(0.96));
+                col = mix(col, max(g, vec3(0.0)), news);
+            }
+            // dashcam: cheap sensor, flat and greenish, blooming highlights, heavy corners
+            if (dash > 0.0) {
+                float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+                vec3 g = mix(vec3(l), col, 0.72) * vec3(0.96, 1.03, 0.95);
+                g = 0.06 + g * 0.88 + smoothstep(0.75, 1.1, l) * 0.25;
+                g *= mix(0.5, 1.0, smoothstep(0.85, 0.3, length(c * vec2(1.0, 1.1))));
+                col = mix(col, g, dash);
+            }
+            // security camera: cheap sensor, washed-out colour, crushed blacks, interlaced lines,
+            // blocky compression; a dropped signal leaves only noise
+            if (cctv > 0.0) {
+                float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+                vec3 g = mix(vec3(l), col, 0.28) * vec3(0.95, 1.02, 0.98);
+                g = smoothstep(0.04, 0.95, g);
+                g *= mix(0.62, 1.0, smoothstep(0.9, 0.35, length(c * vec2(1.0, 1.2))));
+                g *= 0.94 + 0.06 * step(0.5, fract(vUv.y * 240.0));
+                vec2 blk = floor(uv * vec2(160.0, 90.0));
+                g += (fract(sin(dot(blk, vec2(12.9898, 78.233)) + floor(time * 12.0)) * 43758.5453) - 0.5) * 0.025;
+                col = mix(col, g, cctv);
+            }
+            if (nosig > 0.0) {
+                float n = h(floor(vUv * vec2(320.0, 180.0)));
+                col = mix(col, vec3(n * 0.55 + 0.1), nosig);
+            }
             // compressed video feed: faint scanlines + extra noise
             col *= 1.0 - fpv * 0.05 * (0.5 + 0.5 * sin(vUv.y * 900.0));
-            col += (h(uv * 1000.0) - 0.5) * (grain + fpv * 0.03);
+            col += (h(uv * 1000.0) - 0.5) * (grain + fpv * 0.03 + cine * 0.012 + mono * 0.03 + dash * 0.035 + news * 0.015 + cctv * 0.07 + glitch * 0.15);
+            col *= 1.0 - news * 0.03 * (0.5 + 0.5 * sin(vUv.y * 1100.0));
+            // fade to black and the 2.39:1 letterbox (capped on tall phone screens)
+            col *= 1.0 - fade;
+            float bar = min(max(0.0, (1.0 - aspect / 2.39) * 0.5), 0.11) * bars;
+            if (vUv.y < bar || vUv.y > 1.0 - bar) col = vec3(0.0);
             // signal lost: torn, rolling static
             if (lost > 0.0) {
                 float line = floor(vUv.y * 180.0);
@@ -88,6 +159,10 @@ export class Post {
     render(dt, t, shock, night, fx = null) {
         const g = this.grade.uniforms;
         g.fpv.value = fx ? fx.fpv : 0; g.lost.value = fx ? fx.lost : 0; g.heat.value = fx ? fx.heat : 0;
+        g.cine.value = fx && fx.cine ? 1 : 0; g.mono.value = fx ? fx.mono || 0 : 0; g.fade.value = fx ? fx.fade || 0 : 0; g.bars.value = fx ? fx.bars || 0 : 0;
+        g.news.value = fx ? fx.news || 0 : 0; g.dash.value = fx ? fx.dash || 0 : 0;
+        g.phone.value = fx ? fx.phone || 0 : 0;
+        g.cctv.value = fx ? fx.cctv || 0 : 0; g.glitch.value = fx ? fx.glitch || 0 : 0; g.nosig.value = fx ? fx.nosig || 0 : 0;
         const sz = this.renderer.getSize(this._sz || (this._sz = new THREE.Vector2())); g.aspect.value = sz.x / Math.max(1, sz.y);
         this.grade.uniforms.time.value = t;
         this.grade.uniforms.shock.value = shock;
