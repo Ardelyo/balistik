@@ -147,7 +147,7 @@ function buildWorld() {
             m.burstAlt = m.target.y;
         }
         if (sp.thermobaric) m.burstAgl = sp.thermobaric.burst;
-        m.engine = startEngine(base.x, base.y, base.z);
+        m.engine = startEngine(base.x, base.y, base.z, m.spec.model);
         playCountdownPip(base.x, base.y + 2, base.z, true);
         state.fired++;
         state.track = m;
@@ -196,11 +196,11 @@ function onShockArrive(p, kPa, kt) {
     playExplosion(p.x, p.y, p.z, 2.5 + 2.2 * Math.pow(kt, 0.3));
     if (kPa > 3) toast(`GELOMBANG KEJUT · ${(kPa / 6.895).toFixed(1)} psi`, kPa > 20);
 }
-function onShock(p, S, loud = 1) {
+function onShock(p, S, loud = 1, kind = '') {
     const k = typeof loud === 'number' ? loud : (loud ? 1.5 : 1);
     const d = camera.position.distanceTo(p);
     shockQueue.push({ t: state.elapsed + soundDelay(d), amp: S * k * 90 / (d + 40) });
-    playExplosion(p.x, p.y, p.z, S * k);
+    playExplosion(p.x, p.y, p.z, S * k, kind);
 }
 
 const hooks = {

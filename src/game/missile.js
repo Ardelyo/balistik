@@ -552,7 +552,7 @@ export class Missile {
             // turbopumps spool up on the pad, missile held down by the launch table
             this.throttle = Math.min(0.35, this.age * 0.7);
             this._exhaust(dt, t, 0.5 + this.age * 0.8, true);
-            if (this.age > (this.spec.unitary ? 0.15 : 0.55)) { this.phase = 'BOOST'; hooks.onLiftoff && hooks.onLiftoff(this); }
+            if (this.age > (this.spec.unitary ? 0.15 : 0.55)) { this.phase = 'BOOST'; this._liftoffBurst(); hooks.onLiftoff && hooks.onLiftoff(this); }
             return;
         }
         // fixed sub-steps: physics, guidance and collision are frame-rate independent
@@ -920,6 +920,26 @@ export class Missile {
         }
     }
 
+    // Liftoff: the exhaust that has been pooling under the missile is flung out as a ring of dust,
+    // sized to the missile, and a burst of burning propellant sparks is shaken loose.
+    _liftoffBurst() {
+        const gx = this.launcherPos.x, gz = this.launcherPos.z, gy = gnd(gx, gz);
+        const sc = clamp(this.spec.len / 12, 0.5, 1.5), N = Math.round(46 * Math.min(1, FX.smoke.max / 8000) + 14);
+        for (let i = 0; i < N; i++) {
+            const a = (i / N) * Math.PI * 2 + Math.random() * 0.2, sp = (22 + Math.random() * 26) * sc;
+            FX.smoke.emit({
+                x: gx + Math.cos(a) * 3, y: gy + 0.8, z: gz + Math.sin(a) * 3,
+                vx: Math.cos(a) * sp, vy: 1 + Math.random() * 3, vz: Math.sin(a) * sp,
+                size: 3 * sc, size1: (16 + Math.random() * 12) * sc, grow: 0.45, life: 10 + Math.random() * 10,
+                a: 0.55, r: 0.64, g: 0.57, b: 0.47, drag: 1.3, buoy: 1.2, wind: 0.2, heat: 0.2, cool: 2, fadeIn: 0.1, rotV: rand(-0.3, 0.3),
+            });
+        }
+        if (this.spec.plume.solid) for (let i = 0; i < 26; i++) {
+            const a = Math.random() * Math.PI * 2, sp = rand(8, 26);
+            FX.spark.emit({ x: gx, y: gy + 1, z: gz, vx: Math.cos(a) * sp, vy: rand(6, 22), vz: Math.sin(a) * sp, size: 0.35, size1: 0.08, life: rand(0.8, 1.8), heat: 1, cool: 1.1, r: 1, g: 1, b: 1, a: 1, drag: 0.5, wind: 0, grav: 9.8 });
+        }
+    }
+
     _exhaust(dt, t, power, onPad) {
         const P = this.plume;
         const rho = airDensity(this.pos.y);
@@ -980,6 +1000,15 @@ export class Missile {
         }
         if (n > 0) { this.trailAcc -= n * spacing; this.lastNozzle.copy(noz); }
         if (len > spacing * 18) this.lastNozzle.copy(noz);
+        // solid propellant sheds burning slag and aluminium droplets that arc away from the plume
+        if (this.spec.plume.solid && rho > 0.15 && Math.random() < 0.55 * power) {
+            const ev = 12 + Math.random() * 25;
+            FX.spark.emit({
+                x: noz.x + back.x * 2, y: noz.y + back.y * 2, z: noz.z + back.z * 2,
+                vx: back.x * ev + this.vel.x * 0.5 + rand(-9, 9), vy: back.y * ev + this.vel.y * 0.5 + rand(-9, 9), vz: back.z * ev + this.vel.z * 0.5 + rand(-9, 9),
+                size: 0.3, size1: 0.06, life: rand(0.7, 1.6), heat: 1, cool: 1.3, r: 1, g: 1, b: 1, a: 1, drag: 0.6, wind: 0, grav: 9.8,
+            });
+        }
         // hot exhaust core particles, spread along this frame's path segment
         for (let i = 0; i < 3; i++) {
             const ev = 30 + Math.random() * 25, f = Math.random();

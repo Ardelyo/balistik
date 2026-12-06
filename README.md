@@ -46,6 +46,12 @@ Rumus mengikuti *The Effects of Nuclear Weapons* (Glasstone & Dolan) dan data Ki
 - **Awan jamur**: tudung berputar (vorteks bola Hill), batang naik ditarik angin balik, kerucut kondensasi Wilson di udara lembap, dan dinding debu di tanah. Tinggi awan dari tabel Glasstone, hanyut terbawa angin lapisan atas.
 - Suara dan guncangan kamera tiba setelah jeda sesuai jarak ke pusat ledakan.
 
+### Efek dan suara rudal
+- **Gelombang debu di tanah**: untuk ledakan ≥ 150 kg (termasuk nuklir dan termobarik), cincin debu menyapu tanah mengikuti muka gelombang kejut yang sama dengan yang dipakai fisika (radius dan waktu dari tabel Rankine–Hugoniot). Pada ledakan udara, cincin baru mulai saat muka gelombang menyentuh tanah di jarak √(Rs² − h²).
+- **Peluncuran**: cincin debu dan percikan sisa bahan bakar saat rudal terangkat, ukurannya mengikuti panjang rudal. Motor padat juga melepas bunga api (terak dan tetesan aluminium) sepanjang bakar.
+- **Suara mesin per keluarga**: cair (dalam dan halus), padat (kasar dan berderak), luncur hipersonik, dan roket artileri (tinggi dan tajam).
+- **Gemuruh tanah**: gelombang seismik merambat sekitar 4× lebih cepat dari suara, jadi dentuman rendah tiba lebih dulu sebelum ledakan udara. Peledak penembus hampir semuanya dentuman tanah tanpa retakan, termobarik berupa "whoomph" panjang yang rendah.
+
 ### Lingkungan dunia nyata (cuaca, angin, atmosfer)
 Pilih cuaca dengan chip **CUACA** (atau tombol **N**): CERAH, BERANGIN, BADAI, PANAS, DINGIN. HUD menampilkan suhu, tekanan, densitas udara, dan angin permukaan serta angin di ketinggian. Peta taktis menampilkan mawar angin.
 - **Atmosfer**: densitas dihitung dengan hukum gas dari tekanan, suhu, dan kelembapan (suhu virtual, karena udara lembap lebih ringan). Tinggi skala bertambah saat suhu naik. Kecepatan suara mengikuti suhu (*a = √γRT*) dengan *lapse rate* standar sampai tropopause. Pada hari panas, drag lebih kecil dan gelombang ledak sampai lebih cepat.

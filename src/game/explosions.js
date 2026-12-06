@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CFG, gnd, rand, clamp, lerp } from './config.js';
 import { FX } from './particles.js';
-import { ShockFront } from './blast.js';
+import { ShockFront, updateGroundRings } from './blast.js';
 
 // ---------------------------------------------------------------------------------------
 // Explosion system: every detonation is built from a RECIPE (ground burst, structure hit,
@@ -186,7 +186,7 @@ export class Explosions {
 
         // shock arrival → camera + sound (handled by host)
         // quiet: part of a ripple (cluster bomblets) whose sound another burst already carries
-        if (!opts.quiet) this.ctx.onShock && this.ctx.onShock(p, S, R.rolling ? 1.5 : 1);
+        if (!opts.quiet) this.ctx.onShock && this.ctx.onShock(p, S, R.rolling ? 1.5 : 1, kind);
 
         this.active.push({ p: p.clone(), gy, S, t: 0, shell, R, kind, smokeT: 0, capT: 0, fireT: 0, hazed: false, onGround, popT: rand(0.4, 1.0) });
         // lingering fires and a smouldering crater
@@ -353,6 +353,7 @@ export class Explosions {
     }
 
     update(dt, t) {
+        updateGroundRings(dt);
         const { lights } = this.ctx;
         for (let i = this.pending.length - 1; i >= 0; i--) {
             const e = this.pending[i];

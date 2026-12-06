@@ -223,7 +223,8 @@ function vbapGains(spk, azDeg, out) {
 
 class AudioObject {
     // level: dB SPL at 1 m; life: seconds (null = until stopped); lfe: 0..1; rev: reverb scale
-    constructor(x, y, z, { level, life = null, lfe = 0, rev = 1, spread = 0, trim = 1 }) {
+    constructor(x, y, z, { level, life = null, lfe = 0, rev = 1, spread = 0, trim = 1, speed = 1 }) {
+        this.speed = speed;       // propagation speed relative to air (ground-borne waves travel ~4× faster)
         this.pos = new THREE.Vector3(x, y, z);
         this.level = level; this.lfe = lfe; this.rev = rev; this.spread = spread; this.trim = trim;
         this.continuous = false; this.L = 0;
@@ -268,7 +269,7 @@ class AudioObject {
         const L = this.level - 20 * Math.log10(da) - ABSORB_DB_PER_M * da;
         this.L = L;
         const g = L < HEARING_DB ? 0 : splToGain(L) * this.trim;
-        const delay = soundDelay(d);
+        const delay = soundDelay(d) / this.speed;
         const fc = absorptionCutoff(da);
         const rev = g * this.rev * Math.min(1.6, 0.22 + da / 2600);
         if (immediate) {
@@ -351,7 +352,7 @@ export function updateListener(camera) {
 // ---- explosions ----------------------------------------------------------------------------
 // A detonation is an object at the burst plus, for big blasts, echo objects placed on the
 // surrounding terrain: the rolling "thunder" comes back from several directions.
-export function playExplosion(x, y, z, scale = 1) {
+export function playExplosion(x, y, z, scale = 1, kind = '') {
     if (!ctx) return 0;
     const level = LEVELS.explosion + 20 * Math.log10(Math.max(0.05, scale));
     const d = distL(x, y, z);
@@ -359,10 +360,25 @@ export function playExplosion(x, y, z, scale = 1) {
     const o = obj(x, y, z, { level, life: 9 + scale * 3, lfe: 1, rev: 1.1, spread: 0.15 * Math.min(1, scale) });
     if (!o) return soundDelay(d);
     const t0 = ctx.currentTime, out = o.input, S = Math.min(1.6, scale);
+    // character per kind: a buried charge is all ground thump and no crack, a thermobaric burst is a
+    // long low "whoomph" without a sharp edge
+    const buried = kind === 'buried', thermo = kind === 'thermobaric';
+    // 0) ground-borne wave: seismic speed is ~4× the speed of sound, so this low thud arrives first
+    if (scale >= 0.35) {
+        const gb = obj(x, y, z, { level: level - (buried ? 0 : 8), life: 3.5, lfe: 1, rev: 0.15, speed: 4 });
+        if (gb) {
+            const gs = buried ? 1.5 : 1;
+            const go = ctx.createOscillator(), gg = ctx.createGain(); go.type = 'sine';
+            go.frequency.setValueAtTime(46, t0); go.frequency.exponentialRampToValueAtTime(20, t0 + 1.2);
+            env(gg, t0, 0.02, 0.9 * gs * S, 1.2, 0.001); go.connect(gg); gg.connect(gb.input); go.start(t0); go.stop(t0 + 1.8);
+            const gn = noise(), gf = ctx.createBiquadFilter(), gng = ctx.createGain(); gf.type = 'lowpass'; gf.frequency.value = 85;
+            env(gng, t0, 0.03, 1.0 * gs * S, 2.2, 0.001); gn.connect(gf); gf.connect(gng); gng.connect(gb.input); gn.start(t0, Math.random() * 2); gn.stop(t0 + 3);
+        }
+    }
     // 1) blast-wave crack: an instantaneous pressure jump
     const cr = noise('white', false), crf = ctx.createBiquadFilter(), crg = ctx.createGain();
-    crf.type = 'highpass'; crf.frequency.value = 500;
-    env(crg, t0, 0.002, 1.2 * S, 0.08); cr.connect(crf); crf.connect(crg); crg.connect(out); cr.start(t0, Math.random()); cr.stop(t0 + 0.12);
+    crf.type = 'highpass'; crf.frequency.value = buried ? 900 : 500;
+    env(crg, t0, 0.002, (buried ? 0.2 : thermo ? 0.45 : 1.2) * S, 0.08); cr.connect(crf); crf.connect(crg); crg.connect(out); cr.start(t0, Math.random()); cr.stop(t0 + 0.12);
     // 2) sampled boom from its transient
     if (buffers.explosion) {
         const s = ctx.createBufferSource(); s.buffer = buffers.explosion;
@@ -377,7 +393,7 @@ export function playExplosion(x, y, z, scale = 1) {
     // 4) fireball roar: turbulent combustion, a few seconds of darkening pink noise
     const fr = noise('pink'), ff = ctx.createBiquadFilter(), fg = ctx.createGain();
     ff.type = 'lowpass'; ff.frequency.setValueAtTime(2200, t0); ff.frequency.exponentialRampToValueAtTime(260, t0 + 2.5);
-    env(fg, t0, 0.05, 0.5 * S, 2.8, 0.001); fr.connect(ff); ff.connect(fg); fg.connect(out); fr.start(t0, Math.random() * 2); fr.stop(t0 + 3.2);
+    env(fg, t0, thermo ? 0.25 : 0.05, (thermo ? 1.0 : 0.5) * S, thermo ? 4.5 : 2.8, 0.001); fr.connect(ff); ff.connect(fg); fg.connect(out); fr.start(t0, Math.random() * 2); fr.stop(t0 + (thermo ? 5 : 3.2));
     // 5) long rolling rumble
     const n = noise(), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
     nf.type = 'lowpass'; nf.frequency.value = 160;
@@ -410,31 +426,40 @@ export function playExplosion(x, y, z, scale = 1) {
 }
 
 // ---- rocket motor --------------------------------------------------------------------------
-export function startEngine(x, y, z) {
+// Motor character per missile family: liquid engines are a smooth deep roar, solid motors a rough
+// crackling one, boost-glide and artillery rockets higher and sharper.
+const ENGINE = {
+    liquid: { lp: 1100, rate: 0.8, crack: 0.07, lfo: 9, sub: 1.8, gain: 1.1 },
+    solid: { lp: 1900, rate: 1.0, crack: 0.30, lfo: 21, sub: 1.2, gain: 1.2 },
+    hgv: { lp: 2700, rate: 1.15, crack: 0.20, lfo: 26, sub: 0.9, gain: 1.15 },
+    rocket: { lp: 2300, rate: 1.25, crack: 0.38, lfo: 31, sub: 0.7, gain: 1.1 },
+};
+export function startEngine(x, y, z, model = 'solid') {
     if (!ctx) return null;
+    const E = ENGINE[model] || ENGINE.solid;
     const o = new AudioObject(x, y, z, { level: LEVELS.motor, lfe: 0.8, rev: 0.6 });
     o.continuous = true;
     const g = ctx.createGain(); g.gain.value = 0.0001; g.connect(o.input);
     // broadband roar (pink: rocket noise is broadband, peaking low-mid)
-    const n = noise('pink'); n.playbackRate.value = 0.9 + Math.random() * 0.2;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500;
+    const n = noise('pink'); n.playbackRate.value = E.rate * (0.9 + Math.random() * 0.2);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = E.lp;
     const ng = ctx.createGain(); ng.gain.value = 1.6;
     n.connect(lp); lp.connect(ng); ng.connect(g);
     // supersonic exhaust crackle: shock cells popping, with random amplitude flutter
     const crackle = noise('white');
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.7;
-    const cg = ctx.createGain(); cg.gain.value = 0.18;
-    const lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.type = 'square'; lfo.frequency.value = 17 + Math.random() * 6; lfoG.gain.value = 0.14;
+    const cg = ctx.createGain(); cg.gain.value = E.crack;
+    const lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.type = 'square'; lfo.frequency.value = E.lfo + Math.random() * 6; lfoG.gain.value = E.crack * 0.8;
     const lfo2 = ctx.createOscillator(), lfo2G = ctx.createGain(); lfo2.type = 'sawtooth'; lfo2.frequency.value = 5.3 + Math.random() * 2; lfo2G.gain.value = 0.08;
     lfo.connect(lfoG); lfoG.connect(cg.gain); lfo2.connect(lfo2G); lfo2G.connect(cg.gain);
     crackle.connect(bp); bp.connect(cg); cg.connect(g);
     // chest-thumping low end
     const sub = noise(); sub.playbackRate.value = 0.5;
     const sf = ctx.createBiquadFilter(); sf.type = 'lowpass'; sf.frequency.value = 100;
-    const sg = ctx.createGain(); sg.gain.value = 1.4;
+    const sg = ctx.createGain(); sg.gain.value = E.sub;
     sub.connect(sf); sf.connect(sg); sg.connect(g);
     const t0 = ctx.currentTime;
-    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(1.2, t0 + 0.35);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(E.gain, t0 + 0.35);
     n.start(t0); crackle.start(t0, 1); sub.start(t0, 2); lfo.start(t0); lfo2.start(t0);
     if (buffers.launch) { const s = ctx.createBufferSource(); s.buffer = buffers.launch; const gg = ctx.createGain(); gg.gain.value = 1.2; s.connect(gg); gg.connect(o.input); s.start(t0, LAUNCH_AT); }
     if (buffers.fire) { const s = ctx.createBufferSource(); s.buffer = buffers.fire; const gg = ctx.createGain(); gg.gain.value = 0.8; s.connect(gg); gg.connect(o.input); s.start(t0 + 0.05, FIRE_AT); }

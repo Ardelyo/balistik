@@ -11,7 +11,8 @@
 // Each front adds its air velocity to the wind field (config.windAt), so smoke, dust, rain,
 // bomblets and even missiles are pushed by the passing shock.
 // ---------------------------------------------------------------------------
-import { CFG, ENV, overpressure, addField, removeField } from './config.js';
+import { CFG, ENV, gnd, overpressure, addField, removeField } from './config.js';
+import { FX } from './particles.js';
 
 const SAMPLES = 160;
 
@@ -53,6 +54,7 @@ export class ShockFront {
         this.tEnd = t + 4 * this.posDur(R1);
         this.c0 = c0; this.P0 = P0;
         addField(this);
+        if (W >= 150) rings.push({ f: this, rPrev: 0 });
     }
     get age() { return ENV.now - this.t0; }
     // front radius at time `age`
@@ -95,5 +97,45 @@ export class ShockFront {
         else v = -this.neg * u * Math.sin(Math.PI * (tau - 1) / 2.5);
         v = Math.max(-120, Math.min(600, v)) / r;
         out.x += dx * v; out.y += dy * v; out.z += dz * v;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ground dust wave: where the front meets the ground it lifts a wall of dust. The ring is placed at
+// the horizontal distance where the spherical front (radius Rs, timed by the same table as the wind
+// field) intersects the ground: r = √(Rs² − h²), so an airburst's ring only starts once the front has
+// reached the ground and then sweeps outward at the real front speed. The dust is thrown up in
+// proportion to the local overpressure and carried on with the flow behind the front.
+// ---------------------------------------------------------------------------
+const rings = [];
+export function updateGroundRings(dt) {
+    if (!rings.length) return;
+    const budget = Math.min(1, FX.smoke.max / 8000);
+    for (let i = rings.length - 1; i >= 0; i--) {
+        const R = rings[i], f = R.f, p = f.p;
+        const age = f.age;
+        const h = Math.max(0, p.y - gnd(p.x, p.z));
+        const Rs = f.radius(age);
+        if (age > f.tEnd || (Rs > h + 5 && f.dp(Rs) < 3)) { rings.splice(i, 1); continue; }
+        if (Rs <= h) continue;
+        const r = Math.sqrt(Rs * Rs - h * h);
+        // one band per ~12 m of advance keeps the particle count bounded for big fronts
+        if (r - R.rPrev < 12) continue;
+        const dp = f.dp(Rs);
+        const n = Math.max(4, Math.min(36, Math.round(2 * Math.PI * r / 60))) * budget | 0;
+        const u = particleVelocity(dp, f.c0, f.P0);
+        const k = Math.min(1, dp / 60);
+        for (let j = 0; j < n; j++) {
+            const a = Math.random() * Math.PI * 2, rr = r - Math.random() * (r - R.rPrev);
+            const x = p.x + Math.cos(a) * rr, z = p.z + Math.sin(a) * rr;
+            const sp = Math.min(60, u * 0.45) * (0.6 + Math.random() * 0.6);
+            FX.smoke.emit({
+                x, y: gnd(x, z) + 1, z,
+                vx: Math.cos(a) * sp, vy: (3 + 10 * k) * (0.5 + Math.random()), vz: Math.sin(a) * sp,
+                size: 4 + 6 * k, size1: 18 + 24 * k, grow: 0.5, life: 6 + Math.random() * 6,
+                a: 0.38 + 0.25 * k, r: 0.66, g: 0.58, b: 0.47, drag: 1.1, buoy: 0.6, wind: 0.3, heat: 0, cool: 1, fadeIn: 0.08, rotV: (Math.random() - 0.5) * 0.4,
+            });
+        }
+        R.rPrev = r;
     }
 }
