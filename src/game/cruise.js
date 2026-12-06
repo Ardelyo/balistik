@@ -29,9 +29,10 @@ function cruiseSkin() {
     return t;
 }
 
-let SH = null;
+const SHM = new Map();   // one shared geometry set per cruise type (sizes come from the spec)
 function sharedCruise(spec) {
-    if (SH) return SH;
+    if (SHM.has(spec.id)) return SHM.get(spec.id);
+    let SH;
     const R = spec.r, seg = 28, L = spec.airLen;
     const body = new THREE.MeshStandardMaterial({ map: cruiseSkin(), roughness: 0.5, metalness: 0.3 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x2b2c29, roughness: 0.55, metalness: 0.5 });
@@ -55,6 +56,7 @@ function sharedCruise(spec) {
     ws.moveTo(0, 0.2); ws.lineTo(1.45, 0.05); ws.lineTo(1.45, -0.12); ws.lineTo(0, -0.2); ws.closePath();
     const wingR = new THREE.ExtrudeGeometry(ws, { depth: 0.03, bevelEnabled: false });
     wingR.translate(0, 0, -0.015); // span along X, chord along Y (forward), thickness Z
+    if (spec.wingScale) wingR.scale(spec.wingScale, spec.wingScale, 1);
     const wingL = wingR.clone(); wingL.scale(-1, 1, 1);
     // tail fin (cruciform, X arrangement)
     const fs = new THREE.Shape();
@@ -68,6 +70,8 @@ function sharedCruise(spec) {
     const bFin = new THREE.Shape(); bFin.moveTo(0, 0); bFin.lineTo(0.26, 0.05); bFin.lineTo(0.26, 0.4); bFin.lineTo(0, 0.6); bFin.closePath();
     const bFinGeo = new THREE.ExtrudeGeometry(bFin, { depth: 0.02, bevelEnabled: false }); bFinGeo.translate(R * 1.05, 0.25, -0.01);
     SH = { body, dark, wing, boost, nozzle, bodyGeo, intakeGeo, lipGeo, jetGeo, winGeo, wingR, wingL, finGeo, bGeo, bNozGeo, bFinGeo };
+    if (spec.tint) body.color.set(spec.tint);
+    SHM.set(spec.id, SH);
     return SH;
 }
 

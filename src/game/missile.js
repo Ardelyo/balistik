@@ -329,12 +329,16 @@ function buildRocketModel(spec) {
         const bodyGeo = new THREE.LatheGeometry(pts, seg);
         const noz = new THREE.CylinderGeometry(0.07, 0.1, 0.16, 12, 1, true); noz.translate(0, -0.05, 0);
         // wrap-around fins: curved strips hinged at the tail
-        const finGeo = new THREE.BoxGeometry(0.28, 0.42, 0.015); finGeo.translate(R + 0.14, 0.25, 0);
+        const fz = sk.fin || [0.28, 0.42];
+        const finGeo = new THREE.BoxGeometry(fz[0], fz[1], 0.015); finGeo.translate(R + fz[0] / 2, fz[1] * 0.6, 0);
+        // a long guide stick trailing behind (old black-powder rockets)
+        const stickGeo = sk.stick ? new THREE.CylinderGeometry(0.025, 0.025, sk.stick, 6).translate(R * 0.6, -sk.stick / 2, 0) : null;
         const canGeo = new THREE.BoxGeometry(0.16, 0.14, 0.012); canGeo.translate(R + 0.08, 0, 0);
         ROCKET = {
             body: new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.25, emissive: 0x000000 }),
             dark: new THREE.MeshStandardMaterial({ color: 0x23241d, roughness: 0.6, metalness: 0.5, side: THREE.DoubleSide }),
-            bodyGeo, noz, finGeo, canGeo,
+            bodyGeo, noz, finGeo, canGeo, stickGeo,
+            wood: new THREE.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.9 }),
         };
         ROCKETS.set(spec.id, ROCKET);
     }
@@ -344,7 +348,9 @@ function buildRocketModel(spec) {
     const rvMat = S.body.clone();
     add(S.bodyGeo, rvMat, booster);
     add(S.noz, S.dark, booster, false);
-    for (let i = 0; i < 4; i++) { const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2; booster.add(p); add(S.finGeo, S.dark, p, false); }
+    if (S.stickGeo) add(S.stickGeo, S.wood, booster, false);
+    const nf = (spec.skin && spec.skin.fins === 0) ? 0 : 4;
+    for (let i = 0; i < nf; i++) { const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2; booster.add(p); add(S.finGeo, S.dark, p, false); }
     const rudders = [];
     for (let i = 0; i < 4; i++) {
         const p = new THREE.Group(); p.rotation.y = i * Math.PI / 2 + Math.PI / 4; booster.add(p);

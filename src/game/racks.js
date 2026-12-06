@@ -14,7 +14,7 @@ import { FX } from './particles.js';
 // Interface shared with the TEL: order(), update(), state/statusText, queue, onLaunch, name.
 // ---------------------------------------------------------------------------
 
-function truck(P, len = 10.4) {
+export function truck(P, len = 10.4) {
     const x0 = -len / 2 - 0.4;
     // chassis rails, deck, fenders
     P.box('dark', len, 0.32, 0.2, x0 + len / 2, 1.05, 0.6);
@@ -52,7 +52,7 @@ function truck(P, len = 10.4) {
     return { x0, cx };
 }
 
-class TubeLauncher {
+export class TubeLauncher {
     constructor(scene, x, z, yaw, opts) {
         this.scene = scene;
         this.M = materials();

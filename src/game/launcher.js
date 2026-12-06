@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gnd, smoothstep, clamp, rand } from './config.js';
 import { buildModel } from './arsenal.js';
-import { DEFAULT_TYPE, missileType } from './missileTypes.js';
+import { DEFAULT_TYPE, missileType, TYPE_ORDER, LAUNCHERS } from './missileTypes.js';
 import { CanisterLauncher, RocketLauncher } from './racks.js';
+import { EraLauncher, ERA_LAYOUT } from './eraLaunchers.js';
 import { TEX } from '../engine/assets.js';
 
 // ---------------------------------------------------------------------------
@@ -434,6 +435,14 @@ export class Battery {
             new CanisterLauncher(scene, -66, 30, Math.PI / 2 + 0.12, { ...opts, name: 'KJ-1' }),
             new RocketLauncher(scene, 64, 34, Math.PI / 2 - 0.1, { ...opts, name: 'RA-1' }),
         ];
+        // the era launchers: one of each design, parked in two rows behind (flag: extra)
+        for (const [kind, x, z] of ERA_LAYOUT) {
+            const type = TYPE_ORDER.find(id => missileType(id).launcher === kind);
+            if (!type) continue;
+            const l = new EraLauncher(scene, x, z, Math.PI / 2, { ...opts, name: LAUNCHERS[kind].name, type, kind });
+            l.extra = true;
+            this.tels.push(l);
+        }
         for (const t of this.tels) t.family = t.kind || 'TEL';
     }
     set onLaunch(fn) { for (const t of this.tels) t.onLaunch = fn; }
