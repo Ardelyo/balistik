@@ -25,11 +25,11 @@ const GradeShader = {
     uniforms: {
         tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.9 }, grain: { value: 0.035 }, shock: { value: 0 },
         fpv: { value: 0 }, lost: { value: 0 }, heat: { value: 0 }, aspect: { value: 1 },
-        cine: { value: 0 }, mono: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, news: { value: 0 }, dash: { value: 0 }, cctv: { value: 0 }, glitch: { value: 0 }, nosig: { value: 0 },
+        cine: { value: 0 }, mono: { value: 0 }, fade: { value: 0 }, bars: { value: 0 }, news: { value: 0 }, dash: { value: 0 }, cctv: { value: 0 }, glitch: { value: 0 }, nosig: { value: 0 }, phone: { value: 0 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
     fragmentShader: `
-        uniform sampler2D tDiffuse; uniform float time, vignette, grain, shock, fpv, lost, heat, aspect, cine, mono, fade, bars, news, dash, cctv, glitch, nosig; varying vec2 vUv;
+        uniform sampler2D tDiffuse; uniform float time, vignette, grain, shock, fpv, lost, heat, aspect, cine, mono, fade, bars, news, dash, cctv, glitch, nosig, phone; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time*13.1) * 43758.5453); }
         float h1(float x){ return fract(sin(x * 91.17 + floor(time * 24.0) * 7.31) * 43758.5453); }
         void main(){
@@ -55,6 +55,15 @@ const GradeShader = {
             col.r = texture2D(tDiffuse, uv + c * ca).r;
             col.g = texture2D(tDiffuse, uv).g;
             col.b = texture2D(tDiffuse, uv - c * ca).b;
+            // vertical phone footage in a horizontal broadcast: the sides are a blurred, darkened
+            // blow-up of the picture itself
+            float wph = (9.0 / 16.0) / aspect;
+            if (phone > 0.0 && abs(vUv.x - 0.5) > wph * 0.5) {
+                vec2 bu = vec2(0.5 + (vUv.x - 0.5) * wph * 0.9, 0.5 + (vUv.y - 0.5) * 0.55);
+                vec3 acc = vec3(0.0);
+                for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) acc += texture2D(tDiffuse, bu + vec2(float(i), float(j)) * vec2(0.012, 0.02)).rgb;
+                col = acc / 25.0 * 0.42;
+            }
             float v = smoothstep(0.95, 0.25, length(c) * (vignette + fpv * 0.25));
             col *= mix(0.55, 1.0, v);
             // plasma sheath glow creeping in from the frame edges
@@ -152,6 +161,7 @@ export class Post {
         g.fpv.value = fx ? fx.fpv : 0; g.lost.value = fx ? fx.lost : 0; g.heat.value = fx ? fx.heat : 0;
         g.cine.value = fx && fx.cine ? 1 : 0; g.mono.value = fx ? fx.mono || 0 : 0; g.fade.value = fx ? fx.fade || 0 : 0; g.bars.value = fx ? fx.bars || 0 : 0;
         g.news.value = fx ? fx.news || 0 : 0; g.dash.value = fx ? fx.dash || 0 : 0;
+        g.phone.value = fx ? fx.phone || 0 : 0;
         g.cctv.value = fx ? fx.cctv || 0 : 0; g.glitch.value = fx ? fx.glitch || 0 : 0; g.nosig.value = fx ? fx.nosig || 0 : 0;
         const sz = this.renderer.getSize(this._sz || (this._sz = new THREE.Vector2())); g.aspect.value = sz.x / Math.max(1, sz.y);
         this.grade.uniforms.time.value = t;

@@ -230,8 +230,15 @@ Kamera **SINEMATIK** (`7`) adalah sutradara otomatis. Kamu bermain seperti biasa
   - **Siaran berita KBN**: intro "BERITA TERKINI" dengan jingle, logo, label LANGSUNG dengan jam, judul dua baris yang berganti sesuai kejadian, dan teks berjalan. Operator kamera memakai lensa sangat panjang: mulai lebar, zoom masuk, sedikit kelewatan, lalu pas.
   - **CCTV gedung**: kamera keamanan di sudut gedung dekat sasaran, 12 fps, warna pucat, nama kamera dan jam. Kalau gedungnya kena, gambarnya pecah lalu muncul **TIDAK ADA SINYAL**.
   - **Kamera onboard**: menghadap belakang saat dorong, ke hidung saat menukik.
+  - **Rekaman warga** (tampil di siaran berita sebagai video vertikal dengan sisi buram, label REKAMAN WARGA, dan peringatan "gambar mungkin mengganggu"): warga yang merekam dengan HP ke arah ledakan, atau vlog selfie dengan sasaran di belakangnya. Saat ledakan terjadi, perekam membalik HP ke arah ledakan lalu lari. Kalau perekamnya terhempas, HP-nya ikut berguling.
+  - **Wawancara**: kru KBN mewawancarai warga dengan asap di belakangnya. Ada papan nama (nama, pekerjaan, umur, desa), kutipan bergiliran, dan wajah yang berbicara.
+  - **Warga berlari**: kamera ikut berlari di samping warga yang mengungsi.
 - **Momen sunyi**: menjelang jatuh, gambar menjadi hitam-putih, suara dunia meredup, hitungan mundur muncul, dan detak jantung terdengar. Saat ledakan ada gerak lambat sebentar, lalu dentuman dan *braam* tiba bersama suara ledakan.
 - **Musik**: dengung rendah yang tegangannya mengikuti cerita, *riser* menjelang jatuh, desir halus saat kamera meluncur.
+
+### Warga sipil
+
+Desa (dan kota sendiri di Mode Perang) dihuni warga (`src/game/civilians.js`), maksimal 120 orang, digambar dengan *instancing*. Warga berjalan-jalan dan mengobrol. Saat terdengar hulu ledak datang atau ada ledakan, mereka panik dan berlari menjauh; sebagian berlindung, sebagian berhenti untuk merekam. Gelombang ledakan menghempaskan mereka sebagai ragdoll lewat medan aliran udara yang sama dengan pemain. Yang terluka parah tidak bangun lagi, dan warga lain datang menolong. Jumlah korban dan pengungsi tampil di teks berjalan berita.
 
 ## Menjalankan
 

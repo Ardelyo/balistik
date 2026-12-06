@@ -12,18 +12,18 @@ import * as THREE from 'three';
 import { CFG, ENV, gnd, windAt, windBase, clamp, lerp, smoothstep } from './config.js';
 import { playFootstep, playBodyImpact, playEarRing } from '../engine/audio.js';
 
-const J = { HEAD: 0, NECK: 1, CHEST: 2, PELVIS: 3, LSH: 4, RSH: 5, LEL: 6, REL: 7, LHA: 8, RHA: 9, LHIP: 10, RHIP: 11, LKN: 12, RKN: 13, LFO: 14, RFO: 15 };
-const NJ = 16;
+export const J = { HEAD: 0, NECK: 1, CHEST: 2, PELVIS: 3, LSH: 4, RSH: 5, LEL: 6, REL: 7, LHA: 8, RHA: 9, LHIP: 10, RHIP: 11, LKN: 12, RKN: 13, LFO: 14, RFO: 15 };
+export const NJ = 16;
 const STEP = 1 / 240;
-const MASS = [5, 12, 14, 14, 3, 3, 2, 2, 1, 1, 4, 4, 3, 3, 1.5, 1.5];
+export const MASS = [5, 12, 14, 14, 3, 3, 2, 2, 1, 1, 4, 4, 3, 3, 1.5, 1.5];
 // frontal area of each node (m²): drag acceleration per node = ½·ρ·Cd·A / m · |Δu|·Δu
-const AREA = [0.04, 0.05, 0.13, 0.13, 0.03, 0.03, 0.025, 0.025, 0.015, 0.015, 0.05, 0.05, 0.04, 0.04, 0.025, 0.025];
-const RAD = [0.12, 0.13, 0.13, 0.13, 0.06, 0.06, 0.05, 0.05, 0.05, 0.05, 0.08, 0.08, 0.07, 0.07, 0.07, 0.07];
-const LEN = { uarm: 0.30, farm: 0.27, thigh: 0.43, shin: 0.42 };
-const DRAG = AREA.map((a, i) => 0.5 * 1.2 * 1.2 * a / MASS[i] * 4);   // ×4: reflected pressure on the facing side plus pressure-clearing lag (a torso is a flat plate to a shock)
+export const AREA = [0.04, 0.05, 0.13, 0.13, 0.03, 0.03, 0.025, 0.025, 0.015, 0.015, 0.05, 0.05, 0.04, 0.04, 0.025, 0.025];
+export const RAD = [0.12, 0.13, 0.13, 0.13, 0.06, 0.06, 0.05, 0.05, 0.05, 0.05, 0.08, 0.08, 0.07, 0.07, 0.07, 0.07];
+export const LEN = { uarm: 0.30, farm: 0.27, thigh: 0.43, shin: 0.42 };
+export const DRAG = AREA.map((a, i) => 0.5 * 1.2 * 1.2 * a / MASS[i] * 4);   // ×4: reflected pressure on the facing side plus pressure-clearing lag (a torso is a flat plate to a shock)
 
 // [a, b, stiffness]; rest length is measured from a reference standing pose
-const LINKS = [
+export const LINKS = [
     [J.HEAD, J.NECK, 1], [J.NECK, J.CHEST, 1], [J.CHEST, J.PELVIS, 1], [J.NECK, J.LSH, 1], [J.NECK, J.RSH, 1], [J.LSH, J.RSH, 1],
     [J.CHEST, J.LSH, 1], [J.CHEST, J.RSH, 1], [J.LSH, J.LEL, 1], [J.LEL, J.LHA, 1], [J.RSH, J.REL, 1], [J.REL, J.RHA, 1],
     [J.PELVIS, J.LHIP, 1], [J.PELVIS, J.RHIP, 1], [J.LHIP, J.RHIP, 1], [J.CHEST, J.LHIP, 1], [J.CHEST, J.RHIP, 1],
@@ -31,14 +31,14 @@ const LINKS = [
     [J.HEAD, J.CHEST, 0.5], [J.NECK, J.PELVIS, 0.8],
 ];
 // minimum distances: keep limbs from folding flat through themselves
-const MINS = [[J.LHIP, J.LFO, 0.24], [J.RHIP, J.RFO, 0.24], [J.LSH, J.LHA, 0.2], [J.RSH, J.RHA, 0.2], [J.HEAD, J.PELVIS, 0.5]];
+export const MINS = [[J.LHIP, J.LFO, 0.24], [J.RHIP, J.RFO, 0.24], [J.LSH, J.LHA, 0.2], [J.RSH, J.RHA, 0.2], [J.HEAD, J.PELVIS, 0.5]];
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const _fwd = V(), _right = V(), _up = V(), _upH = V(), _a = V(), _b = V(), _c = V(), _d = V(), _mid = V(), _end = V();
 const _wa = { x: 0, y: 0, z: 0 }, _wb = { x: 0, y: 0, z: 0 };
 
 // two-bone IK: root a, target t, bone lengths l1, l2, bend toward pole. mid/end are outputs.
-function ik(a, t, l1, l2, pole, mid, end) {
+export function ik(a, t, l1, l2, pole, mid, end) {
     _d.subVectors(t, a);
     const dist = clamp(_d.length(), 0.05, l1 + l2 - 1e-3);
     _d.normalize();
@@ -52,7 +52,7 @@ function ik(a, t, l1, l2, pole, mid, end) {
 }
 
 // P: { x, z, gy, yaw, speed, c (crouch 0..1), phase, air, pitch, gfn }
-function poseInto(P, out) {
+export function poseInto(P, out) {
     const sy = Math.sin(P.yaw), cy = Math.cos(P.yaw);
     _fwd.set(-sy, 0, -cy); _right.set(cy, 0, -sy);
     const sp01 = smoothstep(0.1, 1.6, P.speed), run = clamp(P.speed / 6, 0, 1);
@@ -99,7 +99,7 @@ function poseInto(P, out) {
 }
 
 // rest lengths measured once from a flat standing pose
-const REST = (() => {
+export const REST = (() => {
     const o = Array.from({ length: NJ }, () => V());
     poseInto({ x: 0, z: 0, gy: 0, yaw: 0, speed: 0, c: 0, phase: 0, air: false, pitch: 0, gfn: () => 0 }, o);
     const d = (a, b) => o[a].distanceTo(o[b]);
@@ -145,7 +145,7 @@ function buildBody() {
     return B;
 }
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _X = V(), _Y = V(), _Z = V(), _p = V(), _s = V(1, 1, 1), _yAxis = V(0, 1, 0);
-function basis(x, y, out) {     // right-handed frame: X = x, Y ⟂ x from y, Z = X × Y (points backwards)
+export function basis(x, y, out) {     // right-handed frame: X = x, Y ⟂ x from y, Z = X × Y (points backwards)
     _X.copy(x).normalize(); _Z.crossVectors(_X, y).normalize(); _Y.crossVectors(_Z, _X);
     out.makeBasis(_X, _Y, _Z);
 }

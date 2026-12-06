@@ -13,7 +13,8 @@ import { MISSILE_TYPES, TYPE_ORDER, DEFAULT_TYPE, missileType } from './game/mis
 import { Rain } from './engine/rain.js';
 import { Nukes, nukeHOB, nukeRings } from './game/nuclear.js';
 import { Submunitions } from './game/submunitions.js';
-import { Player } from './game/player.js';
+import { Player, J as SKEL } from './game/player.js';
+import { Civilians } from './game/civilians.js';
 import { WeaponPanel } from './ui/weaponPanel.js';
 import { Battery, scatterTargets } from './game/launcher.js';
 import { Debris } from './game/debris.js';
@@ -135,6 +136,7 @@ function startWar() {
         onShock: (p, S) => onShock(p, S),
     });
     state.war = war; resultShown = false;
+    W.civ.populate();
     // fortifications: sandbag walls on the threat side (north) of every defended position, fuel drums
     const props = new Props(scene, { shadows: Q.shadows, low: Q.name === 'low' });
     for (const s of war.defense.sites) props.revetment(s.pos.x, s.pos.z, 7.5, Math.PI * 1.15, -Math.PI / 2, 3);
@@ -341,7 +343,14 @@ function buildWorld() {
         explosions.detonate(p, b.S, { direct: hit, W: b.W, kind: inside ? 'structure' : 'bomblet', quiet: subs.n % 4 !== 1 });
     });
     const nukes = new Nukes({ scene, lights, terrain, targets, explosions, camera, onFlash, onShockArrive });
-    W = { subs, nukes, player: new Player(scene, { targets }), rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers, dashcar: new DashCar(scene) };
+    W = { subs, nukes, player: new Player(scene, { targets }), rain: new Rain(scene), sky, terrain, lights, debris, explosions, targets, battery, missiles, rig, post, adapt, map, pmrem, envScene, envRT: null, batteryCenter, markers, dashcar: new DashCar(scene), civ: new Civilians(scene, targets) };
+    // residents feel every detonation (panic now; the shock itself arrives through the air-flow field)
+    for (const k of ['detonate', 'buried', 'thermobaric']) {
+        const f = explosions[k].bind(explosions);
+        explosions[k] = (p, ...a) => { const r = f(p, ...a); const o = a.find(x => x && typeof x === 'object' && x.W) || {}; W.civ.onBlast(p, clamp(Math.cbrt((o.W || 200) / 200), 0.6, 3)); return r; };
+    }
+    { const f = nukes.detonate.bind(nukes); nukes.detonate = (p, kt, ...a) => { const r = f(p, kt, ...a); W.civ.onBlast(p, 12); return r; }; }
+    W.civ.populate();
     post.setSize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
     bindUI();
     $('qLbl').textContent = Q.name.toUpperCase();
@@ -904,9 +913,9 @@ function bindMissionUI() {
 const timer = new THREE.Timer();
 const env = { sunDir: new THREE.Vector3(), sunStrength: 1, skyCol: new THREE.Color(), gndCol: new THREE.Color(), moonDir: new THREE.Vector3(), moonCol: new THREE.Color() };
 
-const _fx = { fpv: 0, lost: 0, heat: 0, cine: 0, mono: 0, fade: 0, bars: 0, news: 0, dash: 0, cctv: 0, glitch: 0, nosig: 0 };
+const _fx = { fpv: 0, lost: 0, heat: 0, cine: 0, mono: 0, fade: 0, bars: 0, news: 0, dash: 0, cctv: 0, glitch: 0, nosig: 0, phone: 0 };
 // cinematic camera: caption under the letterbox and the audio duck it asks for
-let _capTxt = null, _capLive = null;
+let _capTxt = null, _capLive = null, _tickT = 0;
 function cineFrame() {
     const D = W.rig.director;
     setCineDuck(D.fx.duck);
@@ -922,8 +931,25 @@ function cineFrame() {
         // a wall clock from the in-game time of day
         const tod = ((state.time ?? 0.5) * 24 + 24) % 24, sec = Math.floor(state.elapsed) % 60;
         const clk = `${String(Math.floor(tod)).padStart(2, '0')}:${String(Math.floor((tod % 1) * 60)).padStart(2, '0')}`;
-        if (D.style === 'news') {
+        if (D.style === 'news' || D.style === 'phone' || D.style === 'interview') {
             const hl = ov.querySelector('.hl'); if (hl.textContent !== D.headline) hl.textContent = D.headline;
+            ov.querySelector('.src').textContent = D.style === 'phone' ? '' : D.style === 'interview' ? 'WAWANCARA · KAMERA KBN' : 'KAMERA KBN · TELE';
+            const iv = D.interview;
+            if (iv) {
+                ov.querySelector('.iv-name').textContent = iv.name; ov.querySelector('.iv-role').textContent = iv.role;
+                const q = ov.querySelector('.iv-quote'), txt = iv.line ? `“${iv.line}”` : '';
+                if (q.textContent !== txt) { q.textContent = txt; q.classList.remove('in'); void q.offsetWidth; if (txt) q.classList.add('in'); }
+            }
+            document.body.classList.toggle('cine-warn', D.style === 'phone' && D.warnT != null && state.elapsed - D.warnT < 3.5);
+            // ticker: live figures
+            if (!_tickT || state.elapsed - _tickT > 4) {
+                _tickT = state.elapsed;
+                const S = W.civ.stats, items = [];
+                if (S.dead > 0) items.push(`${S.dead} WARGA DILAPORKAN TEWAS DAN ${S.hurt} LUKA-LUKA`);
+                if (S.fled > 0) items.push(`SEDIKITNYA ${S.fled * 37} WARGA MENGUNGSI DARI PERMUKIMAN TERDAMPAK`);
+                items.push('WARGA DIMINTA MENJAUHI AREA TERBUKA DAN MENCARI TEMPAT BERLINDUNG', 'TIM SAR DAN AMBULANS DIKERAHKAN KE LOKASI', `${state.impacts || 0} LEDAKAN TERCATAT HARI INI`, 'PEMANTAUAN WILAYAH UDARA TERUS BERLANJUT');
+                ov.querySelector('.tk-in').innerHTML = items.join(' &nbsp;■&nbsp; ') + ' &nbsp;■&nbsp;';
+            }
             const loc = ov.querySelector('.loc'), lt = D.act === 'IMPACT' && D.liveCaption ? `HANTAMAN DIPERKIRAKAN ${D.liveCaption.replace('T − ', '')}` : (D.subline || '');
             if (loc.textContent !== lt) loc.textContent = lt;
             ov.querySelector('.clk').textContent = `${clk} WIB`;
@@ -970,7 +996,7 @@ function postFx() {
     const st = cineOn ? W.rig.director.style : '';
     const filmic = st === 'film' || st === 'hand';
     _fx.cine = filmic ? 1 : 0; _fx.mono = cineOn ? D.mono : 0; _fx.fade = cineOn ? D.fade : 0; _fx.bars = filmic ? D.bars : 0;
-    _fx.news = st === 'news' ? 1 : 0; _fx.dash = st === 'dash' ? 1 : 0;
+    _fx.news = st === 'news' || st === 'interview' || st === 'phone' ? 1 : 0; _fx.dash = st === 'dash' ? 1 : 0; _fx.phone = st === 'phone' ? 1 : 0;
     if (st === 'onboard') { _fx.fpv = 0.85; }
     _fx.cctv = st === 'cctv' ? 1 : 0; _fx.glitch = cineOn ? D.glitch : 0; _fx.nosig = cineOn && st === 'cctv' && W.rig.director.signalLost ? 1 : 0;
     return _fx;
@@ -1082,6 +1108,13 @@ function simulate(dt) {
     // the soldier lives in the world whichever camera is active, and is thrown around by any blast
     const inPl = W.rig.mode === 'PLAYER';
     if (inPl && !W.player.spawned) spawnPlayer(0);
+    // residents: a warhead heard screaming in sends them running before it lands
+    for (const m of W.missiles.list) {
+        if (!m.alive || m._civWarned || !m.target || !m.vel || m.vel.y > -5 || m.phase === 'BOOST') continue;
+        const sp = m.vel.length(); if (sp < 1 || m.pos.distanceTo(m.target) / sp > 7) continue;
+        m._civWarned = true; W.civ.warn(m.target, 650);
+    }
+    W.civ.update(dt, t, camera);
     W.player.update(dt, t, { keys: inPl ? W.rig.keys : null, move: inPl ? W.rig.move : null, yaw: inPl ? W.rig.yaw : W.player.yaw, pitch: inPl ? W.rig.pitch : 0, fp: inPl && !W.player.thirdPerson });
     document.body.classList.toggle('pl-on', inPl);
     W.rig.update(dt, t, {
@@ -1090,7 +1123,7 @@ function simulate(dt) {
         trackMissile: state.track && state.track.alive ? state.track : null,
         missiles: W.missiles.list, padMissile: padTel ? padTel.missile : null,
         tels: W.battery.tels, war: state.war, interceptors: state.war && state.war.defense ? state.war.defense.rounds : null,
-        targetName: state.targetName, structures: W.targets.structures,
+        targetName: state.targetName, structures: W.targets.structures, civ: W.civ, civJ: SKEL,
     });
     W.dashcar.update(W.rig.director, camera, W.rig.mode === 'CINE');
     if (W.rig.mode === 'CINE') cineFrame();

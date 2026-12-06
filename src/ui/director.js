@@ -29,7 +29,8 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _box = new THREE.Box3(
 const LAUNCHER_BUSY = new Set(['JACKS', 'ERECT', 'IGNITE', 'DEPLOY', 'AIM', 'FIRING', 'LOWER', 'STOW']);
 const ACT_RANK = { BLAST: 7, IMPACT: 6, LAUNCH: 5, FLIGHT: 4, AFTER: 3, PREP: 2, IDLE: 1 };
 // how a shot is "recorded": film (letterbox, grade), hand (film, hand-held and shaky), news, dash, onboard
-const STYLE = { onboard: 'onboard', newsZoom: 'news', dashcam: 'dash', cctv: 'cctv' };
+const STYLE = { onboard: 'onboard', newsZoom: 'news', dashcam: 'dash', cctv: 'cctv', phone: 'phone', vlog: 'phone', interview: 'interview' };
+const CIV_SHOTS = new Set(['phone', 'vlog', 'interview', 'crowd']);
 
 // smooth pseudo-random wobble for a hand-held camera
 function wobble(t, s) {
@@ -487,6 +488,89 @@ const SHOTS = {
             o.fov = 70; o.hand = 0; o.roll = 0;
         };
     },
+    // ---- residents ------------------------------------------------------------------
+    // PHONE: a resident holding up a phone and filming toward the action (shown as vertical
+    // amateur footage inside the news). If the blast knocks them over, the phone tumbles with
+    // their hand.
+    phone(S) {
+        const c = S.civ, P = S.focusP.clone(), J = S.J;
+        const look = (S.m && S.m.alive ? S.m.pos : P).clone();
+        let zoom = 1, zt = 0;
+        return (o, u, dt) => {
+            const hand = c.joints[J.RHA], fa = new THREE.Vector3().subVectors(hand, c.joints[J.REL]).normalize();
+            if (c.state === 'RAGDOLL' || c.state === 'DEAD' || c.state === 'DOWN' || (c.script && c.script.broken)) {
+                // the phone is still in the hand: it looks wherever the forearm points
+                o.pos.copy(hand).addScaledVector(fa, 0.08);
+                o.look.copy(o.pos).addScaledVector(fa, 10);
+                o.up = new THREE.Vector3().subVectors(c.joints[J.HEAD], c.joints[J.PELVIS]).normalize();
+                o.fov = 62; o.hand = 0.002; o.near = 0.03;
+                return;
+            }
+            const want = S.m && S.m.alive ? S.m.pos : (S.blasted ? _a.copy(P).add(new THREE.Vector3(0, 25, 0)) : P);
+            look.lerp(want, 1 - Math.exp(-dt * 2.2));
+            o.pos.copy(hand); o.pos.y += 0.04;
+            o.look.copy(look);
+            // pinch zoom in steps, the way people do
+            zt += dt; if (zt > 2.2 && zoom > 0.45) { zt = 0; zoom *= 0.7; }
+            const d = o.pos.distanceTo(look);
+            o.fov = clamp(2 * Math.atan(Math.max(30, d * 0.45) * zoom / d) * 57.3, 8, 62);
+            o.hand = 0.0045; o.near = 0.03;
+        };
+    },
+    // VLOG: someone filming themselves, the action behind them. When it goes off they turn,
+    // the phone swings round, and they run with it.
+    vlog(S) {
+        const c = S.civ, P = S.focusP.clone(), J = S.J;
+        const look = c.joints[J.HEAD].clone();
+        return (o, u, dt) => {
+            const hand = c.joints[J.RHA], head = c.joints[J.HEAD];
+            const scr = c.script;
+            if (!scr || scr.broken || c.state === 'RAGDOLL') {
+                const fa = new THREE.Vector3().subVectors(hand, c.joints[J.REL]).normalize();
+                o.pos.copy(hand); o.look.copy(hand).addScaledVector(fa, 10);
+                o.fov = 70; o.hand = 0.003; o.near = 0.03; return;
+            }
+            if (scr.kind === 'film') {
+                // it went off: they flip the phone round and point it at the blast, shaking
+                look.lerp(_a.copy(P).add(new THREE.Vector3(0, 30, 0)), 1 - Math.exp(-dt * 3));
+                o.pos.copy(hand); o.look.copy(look); o.fov = 58; o.hand = 0.006; o.near = 0.03; return;
+            }
+            o.pos.copy(hand).addScaledVector(new THREE.Vector3().subVectors(hand, head).normalize(), 0.03);
+            // the face sits low in the frame, the sky and the action above and behind it
+            o.look.copy(head).addScaledVector(new THREE.Vector3().subVectors(head, o.pos).normalize(), 4); o.look.y += 0.9;
+            o.fov = 72; o.hand = 0.0035; o.near = 0.03;
+        };
+    },
+    // INTERVIEW: a news crew talks to a resident, the smoke behind them
+    interview(S) {
+        const c = S.civ, P = S.focusP.clone(), J = S.J;
+        const away = new THREE.Vector3().subVectors(c.pos, P).setY(0).normalize();
+        const sd = side(away).multiplyScalar(S.sd || 1);
+        const camP = c.pos.clone().addScaledVector(away, 2.0).addScaledVector(sd, 0.55);
+        if (c.script) c.script.face = camP.clone();
+        return (o, u) => {
+            const head = c.joints[J.HEAD];
+            o.pos.copy(camP); o.pos.y = Math.max(gnd(camP.x, camP.z) + 1.0, head.y - 0.05);
+            // subject on one third, looking across the frame; slow push in
+            o.pos.lerp(head, 0.08 * ease(u));
+            o.look.copy(head).addScaledVector(sd, 0.28); o.look.y -= 0.1;
+            o.fov = 30; o.hand = 0.0009; o.near = 0.05;
+        };
+    },
+    // CROWD: running alongside people fleeing down the street
+    crowd(S) {
+        const c = S.civ, J = S.J;
+        const off = new THREE.Vector3(); let init = false;
+        return (o, u, dt) => {
+            const fwd = new THREE.Vector3(-Math.sin(c.yaw), 0, -Math.cos(c.yaw));
+            const want = side(fwd).multiplyScalar(6 * (S.sd || 1)).addScaledVector(fwd, lerp(3, -2, u)); want.y = 1.5;
+            if (!init) { off.copy(want); init = true; }
+            off.lerp(want, 1 - Math.exp(-dt * 2));
+            o.pos.copy(c.pos).add(off); o.pos.y = Math.max(o.pos.y, gnd(o.pos.x, o.pos.z) + 1.2);
+            o.look.copy(c.joints[J.CHEST]).addScaledVector(fwd, 1.5);
+            o.fov = 46; o.hand = 0.003; o.near = 0.05;
+        };
+    },
     // ---- war: an interceptor climbing to meet a threat
     interceptTele(S) {
         const r = S.m, p0 = r.pos.clone().add(new THREE.Vector3(rnd(-1, 1), 0, rnd(-1, 1)).normalize().multiplyScalar(rnd(260, 380)));
@@ -508,13 +592,13 @@ const ACTS = {
     PREP: { seq: [['tele', 'heroLow'], ['detail'], ['crane', 'orbit'], ['heroLow', 'newsZoom']], dur: [4.5, 6.5] },
     LAUNCH: { seq: [['padLow', 'teleTrack'], ['onboard', 'underChase'], ['skyWide', 'newsZoom'], ['dashcam', 'teleTrack']], dur: [4, 5.5] },
     FLIGHT: { seq: [['parallel', 'overShoulder'], ['groundTele', 'newsZoom'], ['onboard'], ['flyBy', 'underChase', 'parallel']], dur: [4.5, 6] },
-    IMPACT: { seq: [['targetWait', 'newsZoom'], ['cctv', 'dashcam', 'targetClose']], dur: [3, 4.5] },
-    BLAST: { seq: [['blastFar'], ['cctv', 'blastLow', 'dashcam'], ['newsZoom', 'blastOrbit']], dur: [4, 5.5] },
-    AFTER: { seq: [['smokeWide'], ['newsZoom'], ['cctv', 'lowDrift', 'dashcam'], ['highLook', 'smokeWide']], dur: [6, 7.5] },
+    IMPACT: { seq: [['targetWait', 'newsZoom', 'vlog'], ['cctv', 'dashcam', 'phone', 'targetClose']], dur: [3, 4.5] },
+    BLAST: { seq: [['blastFar'], ['phone', 'cctv', 'blastLow', 'dashcam'], ['crowd', 'newsZoom', 'blastOrbit']], dur: [4, 5.5] },
+    AFTER: { seq: [['smokeWide'], ['newsZoom'], ['phone', 'crowd'], ['interview'], ['cctv', 'lowDrift', 'dashcam'], ['interview', 'highLook']], dur: [6, 7.5] },
 };
 for (const A of Object.values(ACTS)) A.shots = [...new Set(A.seq.flat())];
 // a shot in these styles shows the moment of impact in its own footage before the film cuts away
-const WITNESS = new Set(['cctv', 'dash', 'news']);
+const WITNESS = new Set(['cctv', 'dash', 'news', 'phone']);
 
 export class Director {
     constructor() {
@@ -618,8 +702,22 @@ export class Director {
         }
         return best;
     }
+    // a resident for a shot near the action
+    _civFor(type, W, P) {
+        const C = W.civ; if (!C || !P) return null;
+        const up = (c) => c.state !== 'RAGDOLL' && c.state !== 'DEAD' && c.state !== 'DOWN' && c.state !== 'GETUP';
+        let L;
+        if (type === 'phone') L = C.near(P, 110, 750, up);
+        else if (type === 'vlog') L = C.near(P, 140, 650, (c) => up(c) && c.state !== 'PANIC');
+        else if (type === 'interview') L = C.near(P, 120, 1600, up);
+        else if (type === 'crowd') L = C.near(P, 40, 900, (c) => c.state === 'PANIC' && c.speed > 2.5);
+        if (!L || !L.length) return null;
+        L.sort((a, b) => a.pos.distanceTo(P) - b.pos.distanceTo(P));
+        return L[Math.floor(Math.random() * Math.min(4, L.length))];
+    }
     _feasible(type, subj, W) {
         const m = subj && subj.m;
+        if (CIV_SHOTS.has(type)) return !!this._civFor(type, W, this._focus(subj) || (this.blastP));
         if (type === 'onboard') return !!(m && m.model);
         if (type === 'flyBy' || type === 'underChase') return !!(m && m.pos.y - gnd(m.pos.x, m.pos.z) < 350);
         if (type === 'cctv') return !!subj && !!this._cctvFor(W, this._focus(subj));
@@ -646,9 +744,24 @@ export class Director {
         const subj = Object.assign({}, subjFor(type) || { center: W.batteryCenter });
         subj.sd = this.sideSign || 1;
         if (type === 'cctv') { subj.cctvP = (this._focus(subj) || W.batteryCenter).clone(); subj.cctvB = this._cctvFor(W, subj.cctvP); }
+        if (CIV_SHOTS.has(type)) {
+            subj.focusP = (this._focus(subj) || this.blastP || W.batteryCenter).clone();
+            subj.civ = this._civFor(type, W, subj.focusP); subj.J = W.civJ;
+            subj.blasted = dec.act === 'BLAST' || dec.act === 'AFTER';
+            const c = subj.civ;
+            if (c && type !== 'crowd') {
+                const P = subj.focusP;
+                const script = { kind: type === 'phone' ? 'film' : type, talk: type !== 'phone', mark: null, face: null };
+                if (type === 'phone') script.face = P.clone();
+                if (type === 'vlog') script.face = c.pos.clone().multiplyScalar(2).sub(P);   // back to the action
+                W.civ.feature(c, script);
+            }
+        }
         let dur = rnd(A.dur[0], A.dur[1]);
         // the last seconds: hold one camera, then cut to a second one for the very end
         if (dec.act === 'IMPACT') { const tti = dec.tti || 4; dur = this.step === 0 && tti > 4.2 ? tti - 2.2 : tti + 1.2; }
+        if (type === 'interview') dur = 11.2;
+        if (type === 'vlog') dur = Math.max(dur, 6);
         const sh = new Shot(type, dec.act, subj, dur);
         for (let k = 0; k < 8; k++) {
             sh.o.up = null; sh.o.roll = 0; sh.o.near = 0;
@@ -680,8 +793,38 @@ export class Director {
         return '';
     }
 
+    _interview(sh, W, t) {
+        const c = sh.subj.civ, place = String((c.comp && c.comp.name) || 'DESA').replace(/^DESA /, '');
+        const roles = c.age > 50 ? ['Ketua RT', 'Pedagang', 'Petani', 'Pensiunan Guru'] : ['Warga', 'Relawan', 'Pedagang', 'Mahasiswa', 'Sopir Ojek', 'Guru'];
+        const role = roles[c.id % roles.length];
+        const dead = W.civ ? W.civ.stats.dead : 0;
+        const POOL = [
+            'Kami dengar sirene, lalu langit tiba-tiba terang sekali.',
+            'Tanahnya bergetar, kaca-kaca rumah pecah semua.',
+            'Saya langsung tarik anak-anak masuk ke kolong meja.',
+            'Suaranya datang belakangan, keras sekali. Telinga saya masih berdenging.',
+            'Kami cuma warga biasa. Kami tidak tahu harus lari ke mana.',
+            'Asapnya hitam, baunya menyengat sampai ke sini.',
+            'Semua orang lari, ada yang jatuh, ada yang menangis.',
+            'Saya mohon, tolong hentikan ini. Kami cuma ingin pulang.',
+            'Rumah saya hanya beberapa ratus meter dari sana.',
+        ];
+        if (dead > 0) POOL.push('Tetangga saya belum ketemu sampai sekarang.', 'Banyak yang terluka. Kami tolong sebisanya sambil menunggu ambulans.');
+        if (role === 'Relawan') POOL.push('Kami butuh tandu, air bersih, dan obat-obatan secepatnya.');
+        if (role === 'Ketua RT') POOL.push('Warga sudah kami arahkan ke balai desa untuk sementara.');
+        const lines = []; while (lines.length < 3 && POOL.length) lines.push(POOL.splice(Math.floor(Math.random() * POOL.length), 1)[0]);
+        return { name: c.name.toUpperCase(), role: `${role} · ${c.age} tahun · ${place}`, lines, t0: t, line: '' };
+    }
+
     _headline(act, sh, W) {
         const s = sh.subj || {}, tg = (W.targetName || 'SASARAN').toUpperCase(), nm = s.m && s.m.spec ? s.m.spec.name : 'RUDAL';
+        const st = W.civ ? W.civ.stats : { dead: 0, hurt: 0 };
+        const village = s.civ && s.civ.comp ? String(s.civ.comp.name).toUpperCase() : null;
+        if (sh.type === 'interview') return `WARGA ${village || 'SEKITAR'} MENCERITAKAN DETIK-DETIK SERANGAN`;
+        if (sh.style === 'phone') return act === 'IMPACT' ? `DETIK-DETIK RUDAL MENGHANTAM, DIREKAM WARGA ${village || ''}`.trim()
+            : act === 'BLAST' ? `REKAMAN WARGA: LEDAKAN TERLIHAT DARI ${village || 'PERMUKIMAN'}` : `WARGA ${village || ''} BERHAMBURAN MENYELAMATKAN DIRI`.replace('  ', ' ');
+        if (act === 'AFTER' && st.dead > 0) return `${st.dead} WARGA DILAPORKAN TEWAS, ${st.hurt} LUKA-LUKA`;
+        if (sh.type === 'crowd') return 'WARGA PANIK, RIBUAN ORANG MENGUNGSI';
         return ({
             IDLE: 'BATERAI RUDAL BERSIAGA DI WILAYAH SELATAN',
             PREP: 'PELUNCUR TERLIHAT BERSIAP DI LAPANGAN TERBUKA',
@@ -723,6 +866,13 @@ export class Director {
             if (cur && cur.style !== sh.style && (!['film', 'hand'].includes(cur.style) || !['film', 'hand'].includes(sh.style))) this.fx.glitch = 1;
             if (sh.style === 'news' && t - (this.lastNewsT ?? -99) > 30) { this.events.push({ n: 'sting', d: 0 }); this.newsSting = t; }
             if (sh.style === 'news') this.lastNewsT = t;
+            if (cur && cur.subj && cur.subj.civ && (!sh.subj || sh.subj.civ !== cur.subj.civ) && W.civ && W.civ.featured === cur.subj.civ) {
+                const c = cur.subj.civ; W.civ.unfeature();
+                if (c.state !== 'RAGDOLL' && c.state !== 'DEAD' && c.state !== 'DOWN' && cur.act !== 'IDLE' && c.danger) c.state = 'PANIC';
+            }
+            if (sh.type === 'interview') this.interview = this._interview(sh, W, t); else this.interview = null;
+            if (sh.style === 'phone' && t - (this.lastPhoneT ?? -99) > 40) this.warnT = t;
+            if (sh.style === 'phone') this.lastPhoneT = t;
             this.cur = sh; this.act = sh.act;
             this.style = sh.style; this.headline = this._headline(sh.act, sh, W);
             const tg = (W.targetName || 'SEKTOR UTARA').toUpperCase();
@@ -739,9 +889,19 @@ export class Director {
         }
         const sh = this.cur;
         sh.t += dt;
+        if (sh.type === 'vlog' && sh.subj.civ && sh.subj.civ.script && this.blastT > t - 0.05 && !sh.reacted) {
+            sh.reacted = true; const scr = sh.subj.civ.script;
+            scr.face = sh.subj.focusP.clone(); scr.talk = false; scr.kind = 'film';
+            sh.breakAt = t + 1.4;
+        }
+        if (sh.breakAt && t > sh.breakAt && sh.subj.civ && sh.subj.civ.script) { sh.subj.civ.script.broken = true; sh.subj.civ.state = 'PANIC'; sh.subj.civ.stateT = 0; sh.subj.civ.danger = sh.subj.focusP.clone(); sh.subj.civ.goal = sh.subj.civ.pos.clone().multiplyScalar(2).sub(sh.subj.focusP); sh.subj.civ.wish = 5.5; sh.breakAt = 0; }
         sh.o.up = null;
         try { sh.ev(sh.o, clamp(sh.t / sh.dur, 0, 1), dt); }
         catch (e) { sh.ev = SHOTS.vista({ center: W.batteryCenter }); sh.type = 'vista'; sh.ev(sh.o, 0, dt); }
+        if (this.interview) {
+            const iv = this.interview, k = Math.floor((t - iv.t0) / 3.6);
+            iv.line = k < iv.lines.length ? iv.lines[k] : '';
+        }
         if (this.act === 'IMPACT' && dec.tti != null) this.liveCaption = dec.tti < 9 ? `T − ${Math.max(0, dec.tti).toFixed(1)} DETIK` : '';
         else this.liveCaption = '';
 
